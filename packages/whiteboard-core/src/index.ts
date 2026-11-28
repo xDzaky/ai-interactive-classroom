@@ -60,6 +60,8 @@ export const BoardObjectSchema = z.object({
     // --- V10 Integer Ops & Linear Inequality Analyzer ---
     "viz_integer_ops",
     "viz_inequality_graph",
+    // --- V11 All About Cube & Interactive Distance Card ---
+    "viz_distance_card",
     // --- Extended math shapes ---
     "ellipse",        // cx, cy, rx, ry
     "polygon",        // cx, cy, r, sides (regular n-gon)
@@ -305,3 +307,4 @@ export * from "./notesTypes.js";
 export * from "./tableTypes.js";
 export * from "./integerOpsTypes.js";
 export * from "./inequalityTypes.js";
+export * from "./distanceTypes.js";

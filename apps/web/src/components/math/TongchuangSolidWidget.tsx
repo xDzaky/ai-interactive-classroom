@@ -91,6 +91,7 @@ export interface TongchuangSolidWidgetProps {
   onCloseToolbar?: () => void;
   onMovePosition?: (dx: number, dy: number) => void;
   onParamsChange?: (next: SolidParams) => void;
+  onOpenDistanceCard?: (tab: 'distance' | 'cube_16') => void;
   compact?: boolean;
 }
 
@@ -311,6 +312,7 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
   onCloseToolbar,
   onMovePosition,
   onParamsChange,
+  onOpenDistanceCard,
   compact = false,
 }) => {
   const isWeakDevice = useWeakDevice();
@@ -1756,6 +1758,33 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
               <span className="text-sm leading-none">🧩</span>
               <span className="mt-0.5">Pisah</span>
             </button>
+          )}
+
+          {onOpenDistanceCard && (
+            <>
+              <button
+                type="button"
+                data-testid={`solid-btn-distance-${id}`}
+                onClick={() => onOpenDistanceCard('distance')}
+                title="Jarak Titik / Garis / Bidang + Rumus Otomatis"
+                className="flex flex-col items-center rounded-xl px-2 py-1 text-[10px] font-medium text-red-600 hover:bg-red-50 transition"
+              >
+                <span className="text-sm leading-none">📏</span>
+                <span className="mt-0.5">Jarak</span>
+              </button>
+              {params.type === 'cube' && (
+                <button
+                  type="button"
+                  data-testid={`solid-btn-cube16-${id}`}
+                  onClick={() => onOpenDistanceCard('cube_16')}
+                  title="Materi Kubus Lengkap (16 Topik & Kalkulator Terbalik)"
+                  className="flex flex-col items-center rounded-xl px-2 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-50 transition"
+                >
+                  <span className="text-sm leading-none">🧊</span>
+                  <span className="mt-0.5">Kubus 16</span>
+                </button>
+              )}
+            </>
           )}
 
           {texturePreset === 'dice' && (

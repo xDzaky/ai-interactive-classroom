@@ -16,8 +16,9 @@ import type {
   SubjectHelperProps,
   IntegerOpsWidgetProps,
   InequalityGraphProps,
+  DistanceCardProps,
 } from "@ai-classroom/whiteboard-core";
-import { getActiveScene } from "@ai-classroom/whiteboard-core";
+import { getActiveScene, createDefaultDistanceCardProps } from "@ai-classroom/whiteboard-core";
 // Lazy-load heavy 3D/graph components — keeps initial bundle lean (P07-T06)
 const SolidViewer = lazy(() =>
   import("../../components/math/SolidViewer.js").then((m) => ({ default: m.SolidViewer })),
@@ -45,6 +46,11 @@ const IntegerOpsWidget = lazy(() =>
 const LinearInequalityGraphWidget = lazy(() =>
   import("../../components/math/LinearInequalityGraphWidget.js").then((m) => ({
     default: m.LinearInequalityGraphWidget,
+  })),
+);
+const DistanceDerivationCard = lazy(() =>
+  import("../../components/math/DistanceDerivationCard.js").then((m) => ({
+    default: m.DistanceDerivationCard,
   })),
 );
 import { GraphViewer, type ExpressionEntry } from "../../components/math/GraphViewer.js";
@@ -93,6 +99,8 @@ export interface WhiteboardOverlayProps {
   /** Unified selection IDs from WhiteboardCanvas (eliminates dual-toolbar) */
   selectedIds?: string[];
   onSelectIds?: (ids: string[]) => void;
+  /** Disables pointer events on all overlays while user is dragging/marqueeing on the Konva canvas */
+  disablePointerEvents?: boolean;
   onDeleteObject?: (id: string) => void;
   onExplainObject?: (obj: BoardObject) => void;
   onDuplicateObject?: (obj: BoardObject) => void;
@@ -145,13 +153,18 @@ function ViewportSyncedOverlayBox({
   children: React.ReactNode;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const wxRef = useRef(wx);
+  const wyRef = useRef(wy);
+  wxRef.current = wx;
+  wyRef.current = wy;
 
+  // Imperatively sync DOM transform directly from ViewportController — NEVER overwritten by React re-renders!
   useEffect(() => {
     const apply = (v: ViewportState) => {
       const el = boxRef.current;
       if (!el) return;
-      const sx = wx * v.scale + v.x;
-      const sy = wy * v.scale + v.y;
+      const sx = wxRef.current * v.scale + v.x;
+      const sy = wyRef.current * v.scale + v.y;
       el.style.transform = `translate3d(${sx}px, ${sy}px, 0) scale(${v.scale})`;
     };
 
@@ -162,11 +175,7 @@ function ViewportSyncedOverlayBox({
     } else {
       apply({ x: view.x, y: view.y, scale: view.scale });
     }
-  }, [viewportController, view.x, view.y, view.scale, wx, wy]);
-
-  const init = viewportController ? viewportController.getState() : view;
-  const initSx = wx * init.scale + init.x;
-  const initSy = wy * init.scale + init.y;
+  }, [viewportController, wx, wy, viewportController ? null : view.x, viewportController ? null : view.y, viewportController ? null : view.scale]);
 
   return (
     <div
@@ -179,8 +188,8 @@ function ViewportSyncedOverlayBox({
         width: w,
         height: h,
         transformOrigin: "0 0",
-        transform: `translate3d(${initSx}px, ${initSy}px, 0) scale(${init.scale})`,
         willChange: "transform",
+        touchAction: "none",
         pointerEvents: "auto",
         zIndex,
       }}
@@ -213,6 +222,7 @@ interface VizSolidOverlayProps {
   onEdit2D?: () => void;
   onMove?: (x: number, y: number) => void;
   onUpdateParams?: (params: SolidParams) => void;
+  onOpenDistanceCard?: (tab: "distance" | "cube_16") => void;
 }
 
 function VizSolidOverlay({
@@ -236,6 +246,7 @@ function VizSolidOverlay({
   onEdit2D,
   onMove,
   onUpdateParams,
+  onOpenDistanceCard,
 }: VizSolidOverlayProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { x: wx, y: wy } = extractTransform(obj);
@@ -360,6 +371,7 @@ function VizSolidOverlay({
                   : undefined
               }
               onParamsChange={onUpdateParams}
+              onOpenDistanceCard={onOpenDistanceCard}
             />
           ) : (
             <SolidViewer
@@ -805,6 +817,7 @@ export function WhiteboardOverlay({
   tongchuangMode = false,
   selectedIds,
   onSelectIds,
+  disablePointerEvents = false,
   onDeleteObject,
   onExplainObject,
   onDuplicateObject,
@@ -839,7 +852,8 @@ export function WhiteboardOverlay({
               obj.object_type === "smart_table" ||
               obj.object_type === "subject_helper" ||
               obj.object_type === "viz_integer_ops" ||
-              obj.object_type === "viz_inequality_graph")
+              obj.object_type === "viz_inequality_graph" ||
+              obj.object_type === "viz_distance_card")
         ),
     [scene]
   );
@@ -857,14 +871,21 @@ export function WhiteboardOverlay({
     : internalSelectedSolidId;
 
   const setSelectedSolid = useCallback(
-    (id: string | null) => {
+    (id: string | null, additive = false) => {
       if (isControlledSelection && onSelectIds) {
-        onSelectIds(id ? [id] : []);
+        if (!id) {
+          onSelectIds([]);
+        } else if (additive) {
+          const cur = selectedIds ?? [];
+          onSelectIds(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+        } else {
+          onSelectIds([id]);
+        }
       } else {
         setInternalSelectedSolidId(id);
       }
     },
-    [isControlledSelection, onSelectIds]
+    [isControlledSelection, onSelectIds, selectedIds]
   );
 
   const prevSolidCountRef = useRef(0);
@@ -921,6 +942,9 @@ export function WhiteboardOverlay({
         overflow: "hidden",
       }}
     >
+      {disablePointerEvents && (
+        <style>{`[data-testid="whiteboard-overlay"], [data-testid="whiteboard-overlay"] * { pointer-events: none !important; user-select: none !important; }`}</style>
+      )}
       {vizObjects.map((obj) =>
         obj.object_type === "viz_solid" ? (
           <VizSolidOverlay
@@ -943,6 +967,25 @@ export function WhiteboardOverlay({
             onDeselect={() => setSelectedSolid(null)}
             onSnapshot={(url) => handleSnapshot(obj.id, url)}
             onDelete={onDeleteObject ? () => onDeleteObject(obj.id) : undefined}
+            onOpenDistanceCard={
+              onCreateObject
+                ? (tab) => {
+                    const p = obj.props as Record<string, unknown>;
+                    const sp = (p.params as { s?: number; l?: number } | undefined) ?? {};
+                    const edge = Number(sp.s ?? sp.l ?? 6);
+                    const baseX = Number(p.x ?? 180) + Number(p.w ?? defaultWidgetSize) + 28;
+                    const baseY = Number(p.y ?? 100);
+                    const cardProps = createDefaultDistanceCardProps({
+                      x: baseX,
+                      y: baseY,
+                      linkedObjectId: obj.id,
+                      edgeLength: Number.isFinite(edge) && edge > 0 ? edge : 6,
+                      cardTab: tab,
+                    });
+                    onCreateObject("viz_distance_card", cardProps as unknown as Record<string, unknown>);
+                  }
+                : undefined
+            }
             onExplain={onExplainObject ? () => onExplainObject(obj) : undefined}
             onDuplicate={onDuplicateObject ? () => onDuplicateObject(obj) : undefined}
             onEdit2D={onEdit2DSolid ? () => onEdit2DSolid(obj) : undefined}
@@ -1268,6 +1311,52 @@ export function WhiteboardOverlay({
                         const p = obj.props as Record<string, unknown>;
                         const s = viewportController?.getState().scale ?? view.scale;
                         onMoveObject(obj.id, Number(p.x ?? 160) + dx / (s || 1), Number(p.y ?? 90) + dy / (s || 1));
+                      }
+                    : undefined
+                }
+              />
+            </Suspense>
+          </ViewportSyncedOverlayBox>
+        ) : obj.object_type === "viz_distance_card" ? (
+          <ViewportSyncedOverlayBox
+            key={obj.id}
+            testId={`viz-distance-card-${obj.id}`}
+            wx={Number((obj.props as Record<string, unknown>).x ?? 520)}
+            wy={Number((obj.props as Record<string, unknown>).y ?? 100)}
+            w={Number((obj.props as Record<string, unknown>).w ?? (obj.props as Record<string, unknown>).width ?? 450)}
+            h={Number((obj.props as Record<string, unknown>).h ?? (obj.props as Record<string, unknown>).height ?? 380)}
+            zIndex={Boolean(selectedIds?.includes(obj.id)) ? 26 : 20}
+            view={view}
+            viewportController={viewportController}
+          >
+            <Suspense fallback={<div className="h-64 w-96 rounded-2xl bg-white/80 shadow" />}>
+              <DistanceDerivationCard
+                id={obj.id}
+                cardProps={obj.props as unknown as DistanceCardProps}
+                selected={Boolean(selectedIds?.includes(obj.id))}
+                onSelect={(e) => setSelectedSolid(obj.id, Boolean(e?.shiftKey || e?.ctrlKey || e?.metaKey))}
+                onUpdateProps={(patch) => onUpdateObjectProps?.(obj.id, patch as Record<string, unknown>)}
+                onDelete={onDeleteObject ? () => onDeleteObject(obj.id) : undefined}
+                onSendToMathBlock={
+                  onCreateObject
+                    ? (latex) => {
+                        const p = obj.props as Record<string, unknown>;
+                        onCreateObject("math_block", {
+                          x: Number(p.x ?? 520) + 32,
+                          y: Number(p.y ?? 100) + 380,
+                          w: 360,
+                          h: 130,
+                          latex,
+                        });
+                      }
+                    : undefined
+                }
+                onMovePosition={
+                  onMoveObject
+                    ? (dx, dy) => {
+                        const p = obj.props as Record<string, unknown>;
+                        const s = viewportController?.getState().scale ?? view.scale;
+                        onMoveObject(obj.id, Number(p.x ?? 520) + dx / (s || 1), Number(p.y ?? 100) + dy / (s || 1));
                       }
                     : undefined
                 }

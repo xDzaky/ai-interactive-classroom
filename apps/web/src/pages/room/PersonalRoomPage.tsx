@@ -29,6 +29,7 @@ import {
   createDefaultSubjectHelperProps,
   createDefaultIntegerOpsProps,
   createDefaultInequalityGraphProps,
+  createDefaultDistanceCardProps,
   applyStyleToSmartTableCells,
 } from "@ai-classroom/whiteboard-core";
 import type {
@@ -2054,6 +2055,18 @@ export default function PersonalRoomPage() {
           handleEvent({
             event_type: "object.created",
             payload: { id, object_type: "viz_inequality_graph", props: props as unknown as Record<string, unknown> },
+          });
+        }}
+        onInsertDistanceCard={(tab) => {
+          const id = `dist-card-${Date.now()}`;
+          const props = createDefaultDistanceCardProps({
+            x: 180 + Math.round(Math.random() * 50),
+            y: 90 + Math.round(Math.random() * 35),
+            cardTab: tab,
+          });
+          handleEvent({
+            event_type: "object.created",
+            payload: { id, object_type: "viz_distance_card", props: props as unknown as Record<string, unknown> },
           });
         }}
       />

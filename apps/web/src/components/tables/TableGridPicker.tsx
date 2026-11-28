@@ -10,6 +10,7 @@ export interface TableGridPickerProps {
   onInsertHelper: (helperKind: SubjectHelperKind) => void;
   onInsertIntegerOps?: (mode: IntegerOpsMode) => void;
   onInsertInequalityGraph?: () => void;
+  onInsertDistanceCard?: (tab: "distance" | "cube_16") => void;
 }
 
 const TABLE_PRESETS: Array<{
@@ -83,6 +84,7 @@ export const TableGridPicker: React.FC<TableGridPickerProps> = ({
   onInsertHelper,
   onInsertIntegerOps,
   onInsertInequalityGraph,
+  onInsertDistanceCard,
 }) => {
   const [hoverR, setHoverR] = useState(4);
   const [hoverC, setHoverC] = useState(4);
@@ -218,6 +220,42 @@ export const TableGridPicker: React.FC<TableGridPickerProps> = ({
                   SPtLDV
                 </span>
               </button>
+            )}
+            {onInsertDistanceCard && (
+              <>
+                <button
+                  type="button"
+                  data-testid="insert-cube-16-studio"
+                  onClick={() => onInsertDistanceCard("cube_16")}
+                  className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-2.5 py-2 text-left transition hover:border-indigo-400 hover:bg-indigo-50/40 active:scale-[0.99]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-800">Materi Kubus Lengkap (16 Topik)</div>
+                    <p className="mt-0.5 text-[10px] leading-snug text-slate-500">
+                      Kalkulator terbalik r/Ls/Lp/V/12r, akar pangkat 3 faktorisasi prima & sifat kubus
+                    </p>
+                  </div>
+                  <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 shrink-0">
+                    V11
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="insert-distance-3d-solver"
+                  onClick={() => onInsertDistanceCard("distance")}
+                  className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-2.5 py-2 text-left transition hover:border-indigo-400 hover:bg-indigo-50/40 active:scale-[0.99]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-800">Jarak Dimensi Tiga (Titik / Garis / Bidang)</div>
+                    <p className="mt-0.5 text-[10px] leading-snug text-slate-500">
+                      Pythagoras, Teknik Luas Segitiga (coret ½), proyeksi ortogonal + diagram 90°
+                    </p>
+                  </div>
+                  <span className="rounded bg-red-50 px-1.5 py-0.5 text-[9px] font-semibold text-red-700 shrink-0">
+                    Dimensi 3
+                  </span>
+                </button>
+              </>
             )}
           </div>
         </div>

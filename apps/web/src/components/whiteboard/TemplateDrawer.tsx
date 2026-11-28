@@ -23,6 +23,7 @@ export interface TemplateDrawerProps {
   onInsertSubjectHelper?: (helperKind: SubjectHelperKind) => void;
   onInsertIntegerOps?: (mode: IntegerOpsMode) => void;
   onInsertInequalityGraph?: () => void;
+  onInsertDistanceCard?: (tab: 'distance' | 'cube_16') => void;
 }
 
 const CATEGORIES: Array<'Semua' | 'Tabel & Alat Bantu' | TemplateCategory> = [
@@ -41,6 +42,7 @@ export const TemplateDrawer: React.FC<TemplateDrawerProps> = ({
   onInsertSubjectHelper,
   onInsertIntegerOps,
   onInsertInequalityGraph,
+  onInsertDistanceCard,
 }) => {
   const [tab, setTab] = useState<'Semua' | 'Tabel & Alat Bantu' | TemplateCategory>('Tabel & Alat Bantu');
   const [query, setQuery] = useState('');
@@ -191,6 +193,14 @@ export const TemplateDrawer: React.FC<TemplateDrawerProps> = ({
                 onInsertInequalityGraph
                   ? () => {
                       onInsertInequalityGraph();
+                      onClose();
+                    }
+                  : undefined
+              }
+              onInsertDistanceCard={
+                onInsertDistanceCard
+                  ? (tab) => {
+                      onInsertDistanceCard(tab);
                       onClose();
                     }
                   : undefined

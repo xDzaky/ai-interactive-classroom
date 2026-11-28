@@ -4,8 +4,13 @@
  * Powers Right-Click Context Menu, Floating Selection Toolbar, Radial Menu, and Shortcuts.
  */
 
+import { createDefaultDistanceCardProps } from '@ai-classroom/whiteboard-core';
 import type { BoardObject, BoardStroke, WhiteboardEvent, SceneState, BoardState } from '@ai-classroom/whiteboard-core';
 import type { Input2DShape } from '@/lib/shapeToSolid';
+import {
+  canAnalyzeGeometryLine,
+  analyzeGeometryLineFromSelection,
+} from '@/lib/cubeLineAnalyzer';
 import {
   canMergeSelectionToShape,
   mergeSelectionTo2DShape,
@@ -177,6 +182,42 @@ export const WHITEBOARD_ACTIONS: ActionItem[] = [
           props: obj.props as Record<string, unknown>,
         });
       }
+    },
+  },
+  {
+    id: 'analyze_geometry_line',
+    label: 'Analisis Jarak & Rumus',
+    icon: '📐',
+    category: 'math',
+    shortcut: 'J',
+    appliesTo: (ctx) => canAnalyzeGeometryLine(ctx.selectedIds, ctx.scene),
+    run: (ctx) => {
+      const res = analyzeGeometryLineFromSelection(ctx.selectedIds, ctx.scene);
+      if (!res) return;
+      const cardId = `dist-card-${Date.now()}`;
+      const props = createDefaultDistanceCardProps({
+        x: res.spawnX,
+        y: res.spawnY,
+        width: res.cardW,
+        height: res.cardH,
+        w: res.cardW,
+        h: res.cardH,
+        contentScale: res.contentScale,
+        edgeLength: res.edgeLength,
+        linkedObjectId: res.linkedObjectId,
+        cardTab: 'distance',
+        cleanMode: true,
+        queries: res.queries,
+      });
+      ctx.onEvent({
+        event_type: 'object.created',
+        payload: {
+          id: cardId,
+          object_type: 'viz_distance_card',
+          props: props as unknown as Record<string, unknown>,
+        },
+      } as unknown as WhiteboardEvent);
+      ctx.onSelectIds?.([cardId]);
     },
   },
   {

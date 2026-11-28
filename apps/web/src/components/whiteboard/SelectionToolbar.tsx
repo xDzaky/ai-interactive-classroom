@@ -25,7 +25,16 @@ export function SelectionToolbar({
   if (actionContext.selectedIds.length === 0) return null;
 
   // Primary fast-access actions
-  const primaryActionIds = ['merge_to_2d', 'split_regions', 'ungroup_2d', 'convert_3d', 'explain_ai', 'duplicate', 'delete'];
+  const primaryActionIds = [
+    'merge_to_2d',
+    'analyze_geometry_line',
+    'split_regions',
+    'ungroup_2d',
+    'convert_3d',
+    'explain_ai',
+    'duplicate',
+    'delete',
+  ];
   const quickActions = actions.filter((a) => primaryActionIds.includes(a.id));
 
   return (
@@ -53,6 +62,8 @@ export function SelectionToolbar({
               ? 'text-slate-600 hover:bg-red-50 hover:text-red-600'
               : action.id === 'merge_to_2d'
               ? 'text-emerald-700 bg-emerald-50/90 hover:bg-emerald-100'
+              : action.id === 'analyze_geometry_line'
+              ? 'text-rose-700 bg-rose-50/90 hover:bg-rose-100'
               : action.id === 'split_regions'
               ? 'text-orange-700 bg-orange-50/90 hover:bg-orange-100'
               : action.id === 'ungroup_2d'

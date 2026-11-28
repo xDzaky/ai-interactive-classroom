@@ -33,6 +33,9 @@ export class ViewportController {
   private stage: Konva.Stage | null = null;
   private subscribers: Set<ViewportSubscriber> = new Set();
   private rafId: number | null = null;
+  private smoothRafId: number | null = null;
+  private targetScale: number | null = null;
+  private smoothAnchor: { x: number; y: number } | null = null;
   private dirty = false;
   private nodes: Map<string, { node: Konva.Node; bbox: BoundingBox }> = new Map();
   private bboxCache: WeakMap<object, BoundingBox> = new WeakMap();
@@ -71,24 +74,81 @@ export class ViewportController {
   }
 
   /**
-   * Zoom centered at a screen coordinate (e.g. cursor position).
+   * Zoom centered at a screen coordinate (e.g. cursor or touch pinch midpoint).
    * Invariant: the world point under (screenX, screenY) remains unchanged.
    */
   public zoomAt(screenX: number, screenY: number, factor: number): void {
+    // Cancel any ongoing wheel inertia when direct pinch/zoom happens
+    this.targetScale = null;
+    this.smoothAnchor = null;
+    if (this.smoothRafId !== null && typeof cancelAnimationFrame !== "undefined") {
+      cancelAnimationFrame(this.smoothRafId);
+      this.smoothRafId = null;
+    }
     const oldScale = this.state.scale;
     const newScale = Math.min(this.maxScale, Math.max(this.minScale, oldScale * factor));
     if (Math.abs(newScale - oldScale) < 1e-6) return;
 
-    // World coordinate under cursor before zoom
     const worldX = (screenX - this.state.x) / oldScale;
     const worldY = (screenY - this.state.y) / oldScale;
 
-    // Calculate new position so the world coordinate stays at the same screen point
     this.state.scale = newScale;
     this.state.x = screenX - worldX * newScale;
     this.state.y = screenY - worldY * newScale;
 
     this.requestApply();
+  }
+
+  /**
+   * Butter-smooth 60fps interpolated zoom for mouse wheel & laptop trackpad.
+   * Accumulates targetScale and lerps smoothly toward it while keeping cursor world point locked.
+   */
+  public smoothZoomAt(screenX: number, screenY: number, factor: number): void {
+    const base = this.targetScale ?? this.state.scale;
+    this.targetScale = Math.min(this.maxScale, Math.max(this.minScale, base * factor));
+    this.smoothAnchor = { x: screenX, y: screenY };
+
+    if (this.smoothRafId !== null) return;
+    if (typeof requestAnimationFrame === "undefined") {
+      const next = this.targetScale;
+      this.targetScale = null;
+      this.zoomAt(screenX, screenY, next / this.state.scale);
+      return;
+    }
+
+    const tick = () => {
+      this.smoothRafId = null;
+      if (this.targetScale === null || !this.smoothAnchor) return;
+      const oldScale = this.state.scale;
+      const diff = this.targetScale - oldScale;
+      const anchor = this.smoothAnchor;
+
+      if (Math.abs(diff) < 0.0015) {
+        const finalScale = this.targetScale;
+        this.targetScale = null;
+        this.smoothAnchor = null;
+        const wx = (anchor.x - this.state.x) / oldScale;
+        const wy = (anchor.y - this.state.y) / oldScale;
+        this.state.scale = finalScale;
+        this.state.x = anchor.x - wx * finalScale;
+        this.state.y = anchor.y - wy * finalScale;
+        this.apply();
+        return;
+      }
+
+      // Exponential ease-out (~28% per 60fps frame -> silky smooth, zero lag)
+      const nextScale = oldScale + diff * 0.28;
+      const wx = (anchor.x - this.state.x) / oldScale;
+      const wy = (anchor.y - this.state.y) / oldScale;
+      this.state.scale = nextScale;
+      this.state.x = anchor.x - wx * nextScale;
+      this.state.y = anchor.y - wy * nextScale;
+      this.apply();
+
+      this.smoothRafId = requestAnimationFrame(tick);
+    };
+
+    this.smoothRafId = requestAnimationFrame(tick);
   }
 
   /**

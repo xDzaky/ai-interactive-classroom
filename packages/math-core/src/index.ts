@@ -460,4 +460,7 @@ export * from "./subjectHelpersEngine.js";
 export * from "./integerOpsEngine.js";
 export * from "./linearInequalityEngine.js";
 export * from "./selectionAnalyzer.js";
+export * from "./radicalSimplify.js";
+export * from "./cubeAllAboutEngine.js";
+export * from "./geometryDistanceEngine.js";
 

@@ -23,12 +23,14 @@ import {
   createDefaultSubjectHelperProps,
   createDefaultIntegerOpsProps,
   createDefaultInequalityGraphProps,
+  createDefaultDistanceCardProps,
   applyStyleToSmartTableCells,
   type TableCell,
   type TableCellRange,
   type IntegerOpsMode,
   type IntegerOpsWidgetProps,
   type InequalityGraphProps,
+  type DistanceCardProps,
 } from '@ai-classroom/whiteboard-core';
 import { getCachedPlanarRegions } from '@/lib/regionPartition';
 import { TableGridPicker } from '@/components/tables/TableGridPicker';
@@ -44,6 +46,11 @@ const IntegerOpsWidget = lazy(() =>
 const LinearInequalityGraphWidget = lazy(() =>
   import('@/components/math/LinearInequalityGraphWidget').then((m) => ({
     default: m.LinearInequalityGraphWidget,
+  })),
+);
+const DistanceDerivationCard = lazy(() =>
+  import('@/components/math/DistanceDerivationCard').then((m) => ({
+    default: m.DistanceDerivationCard,
   })),
 );
 import {
@@ -478,6 +485,17 @@ export default function NotesPage() {
   const [noteHelpers, setNoteHelpers] = useState<Array<{ id: string; props: SubjectHelperProps }>>([]);
   const [noteIntegerOps, setNoteIntegerOps] = useState<Array<{ id: string; props: IntegerOpsWidgetProps }>>([]);
   const [noteInequalityGraphs, setNoteInequalityGraphs] = useState<Array<{ id: string; props: InequalityGraphProps }>>([]);
+  const [noteDistanceCards, setNoteDistanceCards] = useState<Array<{ id: string; props: DistanceCardProps }>>([]);
+
+  const handleInsertNoteDistanceCard = useCallback((tab: 'distance' | 'cube_16') => {
+    const id = `note-dist-${Date.now()}`;
+    setNoteDistanceCards((prev) => [
+      ...prev,
+      { id, props: createDefaultDistanceCardProps({ x: 120, y: 95, cardTab: tab }) },
+    ]);
+    setShowTablePicker(false);
+    showToast(tab === 'cube_16' ? 'Materi Kubus (16 Topik) ditambahkan' : 'Solver Jarak Dimensi Tiga ditambahkan');
+  }, []);
 
   const handleInsertNoteIntegerOps = useCallback((mode: IntegerOpsMode) => {
     const id = `note-intops-${Date.now()}`;
@@ -1376,6 +1394,36 @@ export default function NotesPage() {
         </div>
       ))}
 
+      {noteDistanceCards.map((dc) => (
+        <div
+          key={dc.id}
+          className="fixed z-40"
+          style={{ left: dc.props.x ?? 120, top: dc.props.y ?? 95 }}
+        >
+          <Suspense fallback={null}>
+            <DistanceDerivationCard
+              id={dc.id}
+              cardProps={dc.props}
+              onUpdateProps={(patch) =>
+                setNoteDistanceCards((prev) =>
+                  prev.map((item) => (item.id === dc.id ? { ...item, props: { ...item.props, ...patch } } : item)),
+                )
+              }
+              onMovePosition={(dx, dy) =>
+                setNoteDistanceCards((prev) =>
+                  prev.map((item) =>
+                    item.id === dc.id
+                      ? { ...item, props: { ...item.props, x: (item.props.x ?? 120) + dx, y: (item.props.y ?? 95) + dy } }
+                      : item,
+                  ),
+                )
+              }
+              onDelete={() => setNoteDistanceCards((prev) => prev.filter((item) => item.id !== dc.id))}
+            />
+          </Suspense>
+        </div>
+      ))}
+
       {/* V10 Selection-to-Visual Analyzer Pill in /notes (below top toolbar) */}
       {noteSelectionAnalysis && (
         <div
@@ -1440,6 +1488,7 @@ export default function NotesPage() {
               onInsertHelper={handleInsertNoteHelper}
               onInsertIntegerOps={handleInsertNoteIntegerOps}
               onInsertInequalityGraph={() => handleInsertNoteInequalityGraph()}
+              onInsertDistanceCard={handleInsertNoteDistanceCard}
             />
           </div>
         </div>

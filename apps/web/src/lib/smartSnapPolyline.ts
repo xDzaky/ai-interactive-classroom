@@ -209,7 +209,11 @@ export function snapPointToScene(
     }
   }
 
-  if (bestVPt) return { pt: { x: bestVPt.x, y: bestVPt.y }, touchedObjectId: bestVObj };
+  // Only prefer a vertex over a closer edge when the vertex is genuinely nearby (within +6px of the edge),
+  // so drawing a tiny right-angle mark on a diagonal doesn't get yanked 20px away to a cube corner!
+  if (bestVPt && (!bestEPt || bestVDist <= bestEDist + 6)) {
+    return { pt: { x: bestVPt.x, y: bestVPt.y }, touchedObjectId: bestVObj };
+  }
   if (bestEPt) return { pt: bestEPt, touchedObjectId: bestEObj };
   return { pt, touchedObjectId: null };
 }
@@ -310,13 +314,20 @@ export function beautifyFreehandToSnappedPolyline(
   }
   cleanVerts.push(simplified[simplified.length - 1]);
 
-  // Snap endpoints & corners magnetically to existing scene vertices/edges
+  // Snap endpoints & corners magnetically to existing scene vertices/edges.
+  // Cap snap radius proportionally to adjacent segment length so small detail marks
+  // (like right-angle square markers ∟ at O or A) are NEVER yanked onto distant black cube edges!
   const targets = extractSceneSnapTargets(scene);
-  const vRad = opts?.vertexSnapRadius ?? 28;
+  const maxVRad = opts?.vertexSnapRadius ?? 24;
   const touchedSet = new Set<string>();
   const snappedVerts = cleanVerts.map((v, idx) => {
     const isEnd = idx === 0 || idx === cleanVerts.length - 1;
-    const res = snapPointToScene(v, targets, isEnd ? vRad : 18, isEnd ? 14 : 10);
+    const prevLen = idx > 0 ? dist(cleanVerts[idx - 1], v) : Infinity;
+    const nextLen = idx < cleanVerts.length - 1 ? dist(v, cleanVerts[idx + 1]) : Infinity;
+    const localLen = Math.min(prevLen, nextLen);
+    const vRad = Math.min(isEnd ? maxVRad : 16, localLen * 0.22);
+    const eRad = Math.min(isEnd ? 11 : 8, localLen * 0.14);
+    const res = snapPointToScene(v, targets, vRad, eRad);
     if (res.touchedObjectId) touchedSet.add(res.touchedObjectId);
     return res.pt;
   });

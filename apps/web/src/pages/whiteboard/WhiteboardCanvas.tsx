@@ -794,6 +794,7 @@ export function WhiteboardCanvas({
   const dragAccumDeltaRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const dragNodeOriginsRef = useRef<Map<string, { node: Konva.Node; x: number; y: number }>>(new Map());
   const longPressTimer = useRef<any>(null);
+  const [isCanvasInteracting, setIsCanvasInteracting] = useState(false);
 
   // ---------------------------------------------------------------------------
   // Commit event (dispatch to board state)
@@ -895,6 +896,7 @@ export function WhiteboardCanvas({
   // Zero-jank 60fps imperative Konva drag for selected 2D objects & strokes (single React commit on pointerup)
   const beginSelectionDrag = useCallback((ids: string[], worldPos: { x: number; y: number }) => {
     isDraggingSelection.current = true;
+    setIsCanvasInteracting(true);
     dragSelectionStart.current = { x: worldPos.x, y: worldPos.y };
     dragAccumDeltaRef.current = { dx: 0, dy: 0 };
     const origins = new Map<string, { node: Konva.Node; x: number; y: number }>();
@@ -929,6 +931,7 @@ export function WhiteboardCanvas({
   const finishSelectionDrag = useCallback(() => {
     const { dx, dy } = dragAccumDeltaRef.current;
     isDraggingSelection.current = false;
+    setIsCanvasInteracting(false);
     dragSelectionStart.current = null;
     dragAccumDeltaRef.current = { dx: 0, dy: 0 };
 
@@ -948,6 +951,37 @@ export function WhiteboardCanvas({
       translateSelectedLive(dx, dy);
     }
   }, [translateSelectedLive]);
+
+  // Safety cleanup: if user releases pointer outside the canvas/window during drag/marquee,
+  // commit cleanly instead of getting stuck or firing mid-drag on pointerleave!
+  useEffect(() => {
+    if (!isCanvasInteracting) return;
+    const onWinUp = () => {
+      if (isDraggingSelection.current) {
+        finishSelectionDrag();
+      }
+      if (isMarquee.current) {
+        isMarquee.current = false;
+        marqueeStart.current = null;
+        const uiLayer = uiLayerRef.current;
+        if (uiLayer && typeof uiLayer.destroyChildren === "function") {
+          uiLayer.destroyChildren();
+          uiLayer.batchDraw();
+        }
+      }
+      activeResizeRef.current = null;
+      isHandPanning.current = false;
+      handPanLast.current = null;
+      isPointerDown.current = false;
+      setIsCanvasInteracting(false);
+    };
+    window.addEventListener("pointerup", onWinUp);
+    window.addEventListener("pointercancel", onWinUp);
+    return () => {
+      window.removeEventListener("pointerup", onWinUp);
+      window.removeEventListener("pointercancel", onWinUp);
+    };
+  }, [isCanvasInteracting, finishSelectionDrag]);
 
   const selectionBBox = useMemo(() => {
     if (selectedIds.length === 0) return null;
@@ -1246,11 +1280,12 @@ export function WhiteboardCanvas({
         viewportController.set({ ...v, x: v.x + dx, y: v.y + dy });
       },
       onPinchZoom: (midX, midY, scaleFactor, panDx, panDy) => {
-        viewportController.zoomAt(midX, midY, scaleFactor);
+        // Clamp per-frame pinch delta to filter Smart TV IR touchscreen jitter while keeping 1:1 smoothness
+        const safeFactor = Math.max(0.86, Math.min(1.16, scaleFactor));
+        viewportController.zoomAt(midX, midY, safeFactor);
         if (panDx !== 0 || panDy !== 0) {
           viewportController.panBy(panDx, panDy);
         }
-        setZoomDisplay(Math.round(viewportController.getState().scale * 100));
       },
     });
     touchEngineRef.current = engine;
@@ -1454,7 +1489,8 @@ export function WhiteboardCanvas({
             obj.object_type === "smart_table" ||
             obj.object_type === "subject_helper" ||
             obj.object_type === "viz_integer_ops" ||
-            obj.object_type === "viz_inequality_graph"
+            obj.object_type === "viz_inequality_graph" ||
+            obj.object_type === "viz_distance_card"
           ) {
             // DOM overlay widgets render their own crisp frame & contextual toolbar
           } else {
@@ -1490,7 +1526,8 @@ export function WhiteboardCanvas({
             obj.object_type !== "smart_table" &&
             obj.object_type !== "subject_helper" &&
             obj.object_type !== "viz_integer_ops" &&
-            obj.object_type !== "viz_inequality_graph"
+            obj.object_type !== "viz_inequality_graph" &&
+            obj.object_type !== "viz_distance_card"
           ) {
             const handles = getShapeHandles(obj, bbox, viewportController.getState().scale);
             const rotHandle = handles.find((h) => h.kind === "rotate");
@@ -1850,6 +1887,7 @@ export function WhiteboardCanvas({
         if (selObj && selBBox) {
           const hitHandle = findHitResizeHandle(pos, selBBox, viewportController.getState().scale, selObj);
           if (hitHandle) {
+            setIsCanvasInteracting(true);
             activeResizeRef.current = {
               id: selId,
               handle: hitHandle,
@@ -1918,16 +1956,18 @@ export function WhiteboardCanvas({
           selectedIdsRef.current = [];
           setSelectedIds([]);
           isHandPanning.current = true;
+          setIsCanvasInteracting(true);
           handPanLast.current = { x: e.evt.clientX, y: e.evt.clientY };
         }
         return;
       }
 
       if (tool === "select") {
+        const isMultiKey = Boolean(e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey);
         const hitId = findHitItem(pos, curScene);
         if (hitId) {
           let nextIds: string[];
-          if (e.evt.shiftKey) {
+          if (isMultiKey) {
             nextIds = curSelected.includes(hitId)
               ? curSelected.filter((id) => id !== hitId)
               : [...curSelected, hitId];
@@ -1970,7 +2010,7 @@ export function WhiteboardCanvas({
           }
           beginSelectionDrag(nextIds, pos);
         } else {
-          if (!e.evt.shiftKey) {
+          if (!isMultiKey) {
             for (const prevId of curSelected) {
               const po = curScene.objects[prevId];
               if (po && typeof (po.props as Record<string, unknown>)?.activeRegionIndex === "number" && (po.props as Record<string, unknown>).activeRegionIndex !== -1) {
@@ -1981,6 +2021,7 @@ export function WhiteboardCanvas({
             setSelectedIds([]);
           }
           isMarquee.current = true;
+          setIsCanvasInteracting(true);
           marqueeStart.current = { x: pos.x, y: pos.y };
         }
 
@@ -2007,6 +2048,7 @@ export function WhiteboardCanvas({
       }
 
       isPointerDown.current = true;
+      setIsCanvasInteracting(true);
       activeIdRef.current = uid();
       const pressure = e.evt.pressure || 0.5;
       pointerHoldRef.current = { startPos: { x: pos.x, y: pos.y }, startTime: Date.now() };
@@ -2227,12 +2269,14 @@ export function WhiteboardCanvas({
 
       if (activeResizeRef.current) {
         activeResizeRef.current = null;
+        setIsCanvasInteracting(false);
         return;
       }
 
       if (tool === "select" || tool === "hand") {
         isHandPanning.current = false;
         handPanLast.current = null;
+        setIsCanvasInteracting(false);
         clearTimeout(longPressTimer.current);
         const uiLayer = uiLayerRef.current;
         const curScene = sceneRef.current;
@@ -2245,8 +2289,12 @@ export function WhiteboardCanvas({
 
           if (Math.abs(w) > 5 || Math.abs(h) > 5) {
             const itemsInMarquee = findItemsInMarquee({ x: sx, y: sy, w, h }, curScene);
-            selectedIdsRef.current = itemsInMarquee;
-            setSelectedIds(itemsInMarquee);
+            const isAdditive = Boolean(e?.evt?.shiftKey || e?.evt?.ctrlKey || e?.evt?.metaKey);
+            const mergedIds = isAdditive
+              ? Array.from(new Set([...selectedIdsRef.current, ...itemsInMarquee]))
+              : itemsInMarquee;
+            selectedIdsRef.current = mergedIds;
+            setSelectedIds(mergedIds);
           }
           isMarquee.current = false;
           marqueeStart.current = null;
@@ -2268,6 +2316,7 @@ export function WhiteboardCanvas({
         return;
       }
 
+      setIsCanvasInteracting(false);
       if (!isPointerDown.current || readOnly) {
         clearLivePreview();
         return;
@@ -2551,10 +2600,20 @@ export function WhiteboardCanvas({
           if (bindEnd) { ax2 = bindEnd.anchorX; ay2 = bindEnd.anchorY; }
         }
         if (tool === "line") {
-          // Magnetic vertex/edge snapping + automatic connection when drawing straight lines on a shape/cube!
-          const targets = extractSceneSnapTargets(sceneRef.current);
-          const s1 = snapPointToScene({ x: ax1, y: ay1 }, targets, 22, 12);
-          const s2 = snapPointToScene({ x: ax2, y: ay2 }, targets, 22, 12);
+          // Magnetic vertex/edge snapping scaled proportionally to line length so tiny detail lines
+          // (e.g. right-angle markers ∟ at O or A) stay exact instead of getting yanked to black cube edges!
+          // Hold Alt to bypass snapping completely.
+          const rawLen = Math.hypot(ax2 - ax1, ay2 - ay1);
+          const bypassSnap = Boolean(e?.evt?.altKey) || rawLen < 12;
+          const targets = bypassSnap ? [] : extractSceneSnapTargets(sceneRef.current);
+          const vRad = Math.min(20, rawLen * 0.22);
+          const eRad = Math.min(10, rawLen * 0.14);
+          const s1 = bypassSnap
+            ? { pt: { x: ax1, y: ay1 }, touchedObjectId: null }
+            : snapPointToScene({ x: ax1, y: ay1 }, targets, vRad, eRad);
+          const s2 = bypassSnap
+            ? { pt: { x: ax2, y: ay2 }, touchedObjectId: null }
+            : snapPointToScene({ x: ax2, y: ay2 }, targets, vRad, eRad);
           ax1 = Math.round(s1.pt.x);
           ay1 = Math.round(s1.pt.y);
           ax2 = Math.round(s2.pt.x);
@@ -2731,27 +2790,57 @@ export function WhiteboardCanvas({
   );
 
   // ---------------------------------------------------------------------------
-  // Zoom with mouse wheel (P10-T03: smooth exponential factor, imperative)
+  // Smooth 60fps Zoom with mouse wheel / trackpad (works everywhere, incl. over cards!)
   // ---------------------------------------------------------------------------
+  const containerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onContainerWheel = (evt: WheelEvent) => {
+      // Allow vertical scrolling inside genuinely scrollable inner elements (e.g. textareas / dropdowns)
+      // when NOT holding Ctrl/Cmd (pinch-to-zoom)
+      if (!evt.ctrlKey && !evt.metaKey) {
+        let node = evt.target as HTMLElement | null;
+        while (node && node !== el) {
+          const style = window.getComputedStyle(node);
+          const canScrollY =
+            (style.overflowY === "auto" || style.overflowY === "scroll") &&
+            node.scrollHeight > node.clientHeight + 2;
+          if (canScrollY) return;
+          node = node.parentElement;
+        }
+      }
+
+      evt.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const sx = evt.clientX - rect.left;
+      const sy = evt.clientY - rect.top;
+
+      // Smooth exponential zoom for mouse wheel & laptop trackpad pinch (ctrlKey)
+      // Two-finger trackpad scroll with horizontal delta pans smoothly
+      const isMouseWheel = evt.deltaMode === 1 || (Math.abs(evt.deltaY) >= 40 && evt.deltaX === 0);
+      if (evt.ctrlKey || evt.metaKey || isMouseWheel) {
+        const rawDy = evt.deltaMode === 1 ? evt.deltaY * 28 : evt.deltaY;
+        const clampedDy = Math.max(-140, Math.min(140, rawDy));
+        const sensitivity = evt.ctrlKey || evt.metaKey ? 0.0065 : 0.0022;
+        const factor = Math.exp(-clampedDy * sensitivity);
+        viewportController.smoothZoomAt(sx, sy, factor);
+      } else {
+        viewportController.panBy(-evt.deltaX, -evt.deltaY);
+      }
+    };
+
+    el.addEventListener("wheel", onContainerWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onContainerWheel);
+  }, [viewportController]);
+
   const handleWheel = useCallback(
     (e: Konva.KonvaEventObject<WheelEvent>) => {
+      // Handled seamlessly by container-level non-passive wheel listener above
       e.evt.preventDefault();
-      const stage = stageRef.current;
-      if (!stage) return;
-
-      const pointer = stage.getPointerPosition() ?? { x: width / 2, y: height / 2 };
-
-      if (e.evt.ctrlKey || Math.abs(e.evt.deltaY) > 50) {
-        // Trackpad / wheel zoom using smooth exponential curve
-        const factor = Math.exp(-e.evt.deltaY * 0.0015);
-        viewportController.zoomAt(pointer.x, pointer.y, factor);
-      } else {
-        const dx = e.evt.deltaX !== 0 ? -e.evt.deltaX : 0;
-        const dy = -e.evt.deltaY;
-        viewportController.panBy(dx, dy);
-      }
     },
-    [stageRef, viewportController, width, height],
+    [],
   );
 
   // ---------------------------------------------------------------------------
@@ -2853,7 +2942,8 @@ export function WhiteboardCanvas({
 
   return (
     <div
-      className={`relative overflow-hidden transition-colors ${darkCanvas ? "bg-slate-950" : "bg-white"}`}
+      ref={containerRef}
+      className={`relative overflow-hidden touch-none transition-colors ${darkCanvas ? "bg-slate-950" : "bg-white"}`}
       onContextMenu={handleContextMenu}
       onPointerDown={(e) => {
         if (activeTool === "laser") {
@@ -2902,7 +2992,6 @@ export function WhiteboardCanvas({
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStagePointerMove}
         onPointerUp={handleStagePointerUp}
-        onPointerLeave={handleStagePointerUp}
         onDblClick={() => {
           if (readOnly || selectedIds.length !== 1) return;
           const pos = getWorldPos();
@@ -2944,6 +3033,7 @@ export function WhiteboardCanvas({
         tongchuangMode={true}
         selectedIds={selectedIds}
         onSelectIds={setSelectedIds}
+        disablePointerEvents={isCanvasInteracting}
         onDeleteObject={(id) =>
           commitEvent({ event_type: "object.deleted", payload: { id } })
         }
