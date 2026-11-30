@@ -194,6 +194,50 @@ export const WHITEBOARD_ACTIONS: ActionItem[] = [
     run: (ctx) => {
       const res = analyzeGeometryLineFromSelection(ctx.selectedIds, ctx.scene);
       if (!res) return;
+      if (res.angleMarker) {
+        const am = res.angleMarker;
+        // Prevent duplicate angle markers if one already exists at this vertex (e.g. stamped by Busur!)
+        const alreadyHasMarker = Object.values(ctx.scene.objects).some((o) => {
+          if (o.object_type !== 'angle_arc' && o.object_type !== 'right_angle_marker') return false;
+          const op = o.props as Record<string, unknown>;
+          const ovx = Number(op.vx ?? op.x ?? NaN);
+          const ovy = Number(op.vy ?? op.y ?? NaN);
+          return Number.isFinite(ovx) && Number.isFinite(ovy) && Math.hypot(ovx - am.vertex.x, ovy - am.vertex.y) <= 24;
+        });
+        if (!alreadyHasMarker) {
+          const markerId = `angle-marker-${Date.now()}`;
+          ctx.onEvent({
+            event_type: 'object.created',
+            payload: {
+              id: markerId,
+              object_type: am.isRightAngle ? 'right_angle_marker' : 'angle_arc',
+              props: am.isRightAngle
+                ? {
+                    vx: am.vertex.x,
+                    vy: am.vertex.y,
+                    u1x: am.u1.x,
+                    u1y: am.u1.y,
+                    u2x: am.u2.x,
+                    u2y: am.u2.y,
+                    size: Math.min(26, am.radius),
+                    label: am.label,
+                    stroke: '#2563eb',
+                    strokeWidth: 2.2,
+                  }
+                : {
+                    vx: am.vertex.x,
+                    vy: am.vertex.y,
+                    radius: am.radius,
+                    startAngle: am.startAngleDeg,
+                    sweepAngle: am.sweepDeg,
+                    label: am.label,
+                    stroke: '#2563eb',
+                    strokeWidth: 2.2,
+                  },
+            },
+          } as unknown as WhiteboardEvent);
+        }
+      }
       const cardId = `dist-card-${Date.now()}`;
       const props = createDefaultDistanceCardProps({
         x: res.spawnX,
@@ -202,12 +246,14 @@ export const WHITEBOARD_ACTIONS: ActionItem[] = [
         height: res.cardH,
         w: res.cardW,
         h: res.cardH,
+        title: res.shapeFormula2D?.title ?? 'Analisis Kubus & Jarak Dimensi Tiga',
         contentScale: res.contentScale,
         edgeLength: res.edgeLength,
         linkedObjectId: res.linkedObjectId,
-        cardTab: 'distance',
+        cardTab: res.shapeFormula2D ? 'encyclopedia' : 'distance',
         cleanMode: true,
         queries: res.queries,
+        shapeFormula2D: res.shapeFormula2D,
       });
       ctx.onEvent({
         event_type: 'object.created',

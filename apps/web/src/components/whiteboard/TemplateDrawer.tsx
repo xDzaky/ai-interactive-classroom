@@ -12,7 +12,7 @@ import {
 } from '@/lib/realWorldTemplates';
 import { TemplateCardThumb } from './TemplateCardThumb';
 import { TableGridPicker } from '@/components/tables/TableGridPicker';
-import type { IntegerOpsMode, SubjectHelperKind, TablePresetMode } from '@ai-classroom/whiteboard-core';
+import type { IntegerOpsMode, SubjectHelperKind, TablePresetMode, V13WidgetKind } from '@ai-classroom/whiteboard-core';
 
 export interface TemplateDrawerProps {
   open: boolean;
@@ -24,6 +24,8 @@ export interface TemplateDrawerProps {
   onInsertIntegerOps?: (mode: IntegerOpsMode) => void;
   onInsertInequalityGraph?: () => void;
   onInsertDistanceCard?: (tab: 'distance' | 'cube_16') => void;
+  onInsertCartesian?: () => void;
+  onInsertV13Widget?: (kind: V13WidgetKind) => void;
 }
 
 const CATEGORIES: Array<'Semua' | 'Tabel & Alat Bantu' | TemplateCategory> = [
@@ -43,6 +45,8 @@ export const TemplateDrawer: React.FC<TemplateDrawerProps> = ({
   onInsertIntegerOps,
   onInsertInequalityGraph,
   onInsertDistanceCard,
+  onInsertCartesian,
+  onInsertV13Widget,
 }) => {
   const [tab, setTab] = useState<'Semua' | 'Tabel & Alat Bantu' | TemplateCategory>('Tabel & Alat Bantu');
   const [query, setQuery] = useState('');
@@ -201,6 +205,22 @@ export const TemplateDrawer: React.FC<TemplateDrawerProps> = ({
                 onInsertDistanceCard
                   ? (tab) => {
                       onInsertDistanceCard(tab);
+                      onClose();
+                    }
+                  : undefined
+              }
+              onInsertCartesian={
+                onInsertCartesian
+                  ? () => {
+                      onInsertCartesian();
+                      onClose();
+                    }
+                  : undefined
+              }
+              onInsertV13Widget={
+                onInsertV13Widget
+                  ? (kind) => {
+                      onInsertV13Widget(kind);
                       onClose();
                     }
                   : undefined

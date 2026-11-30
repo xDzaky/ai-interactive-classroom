@@ -461,6 +461,11 @@ export * from "./integerOpsEngine.js";
 export * from "./linearInequalityEngine.js";
 export * from "./selectionAnalyzer.js";
 export * from "./radicalSimplify.js";
+export * from "./exactRadical.js";
 export * from "./cubeAllAboutEngine.js";
 export * from "./geometryDistanceEngine.js";
+export * from "./geometryFormulaEncyclopedia.js";
+export * from "./transform2dEngine.js";
+export * from "./angleClockEngine.js";
+export * from "./pemdasAlgebraEngine.js";
 

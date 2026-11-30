@@ -62,6 +62,14 @@ export const BoardObjectSchema = z.object({
     "viz_inequality_graph",
     // --- V11 All About Cube & Interactive Distance Card ---
     "viz_distance_card",
+    // --- V13 Cartesian Transform & Core Math Studio ---
+    "viz_cartesian",
+    "viz_angle_lab",
+    "viz_circle_anatomy",
+    "viz_symmetry_lab",
+    "viz_pemdas",
+    "viz_fraction_ratio",
+    "viz_algebra_studio",
     // --- Extended math shapes ---
     "ellipse",        // cx, cy, rx, ry
     "polygon",        // cx, cy, r, sides (regular n-gon)
@@ -308,3 +316,4 @@ export * from "./tableTypes.js";
 export * from "./integerOpsTypes.js";
 export * from "./inequalityTypes.js";
 export * from "./distanceTypes.js";
+export * from "./cartesianTypes.js";

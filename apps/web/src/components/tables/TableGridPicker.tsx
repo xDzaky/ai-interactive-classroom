@@ -3,7 +3,7 @@
  * Used inside TemplateDrawer ("Tabel & Alat Bantu" tab) and Notes quick-insert popover.
  */
 import React, { useState } from "react";
-import type { IntegerOpsMode, SubjectHelperKind, TablePresetMode } from "@ai-classroom/whiteboard-core";
+import type { IntegerOpsMode, SubjectHelperKind, TablePresetMode, V13WidgetKind } from "@ai-classroom/whiteboard-core";
 
 export interface TableGridPickerProps {
   onInsertTable: (preset: TablePresetMode, opts?: { rows?: number; cols?: number }) => void;
@@ -11,6 +11,8 @@ export interface TableGridPickerProps {
   onInsertIntegerOps?: (mode: IntegerOpsMode) => void;
   onInsertInequalityGraph?: () => void;
   onInsertDistanceCard?: (tab: "distance" | "cube_16") => void;
+  onInsertCartesian?: () => void;
+  onInsertV13Widget?: (kind: V13WidgetKind) => void;
 }
 
 const TABLE_PRESETS: Array<{
@@ -85,6 +87,8 @@ export const TableGridPicker: React.FC<TableGridPickerProps> = ({
   onInsertIntegerOps,
   onInsertInequalityGraph,
   onInsertDistanceCard,
+  onInsertCartesian,
+  onInsertV13Widget,
 }) => {
   const [hoverR, setHoverR] = useState(4);
   const [hoverC, setHoverC] = useState(4);
@@ -255,6 +259,65 @@ export const TableGridPicker: React.FC<TableGridPickerProps> = ({
                     Dimensi 3
                   </span>
                 </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 4. V13 Studio Kartesius, Geometri Dasar, Bilangan & Aljabar */}
+      {(onInsertCartesian || onInsertV13Widget) && (
+        <div>
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Kartesius, Geometri, Bilangan & Aljabar (V13)
+          </div>
+          <div className="space-y-1">
+            {onInsertCartesian && (
+              <button
+                type="button"
+                data-testid="insert-v13-cartesian"
+                onClick={onInsertCartesian}
+                className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-2.5 py-2 text-left transition hover:border-blue-400 hover:bg-blue-50/40 active:scale-[0.99]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-800">Studio Kartesius & Transformasi</div>
+                  <p className="mt-0.5 text-[10px] leading-snug text-slate-500">
+                    Translasi, 7 Refleksi, Rotasi & Komposisi, Dilatasi + tabel & matriks eksak
+                  </p>
+                </div>
+                <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700 shrink-0">
+                  Kartesius
+                </span>
+              </button>
+            )}
+            {onInsertV13Widget && (
+              <>
+                {(
+                  [
+                    ["viz_angle_lab", "Lab Sudut, Busur, Jam & Sejajar", "Busur derajat 0°–360°, sudut jarum jam & transversal A1..B4", "Sudut"],
+                    ["viz_circle_anatomy", "Anatomi 8 Unsur Lingkaran", "Sorot interaktif pusat, jari-jari, diameter, apotema, tali busur, juring, tembereng", "Lingkaran"],
+                    ["viz_symmetry_lab", "Simulator Simetri Lipat & Putar", "Animasi lipat & putar 0°–360° untuk 11 bangun datar + tabel ringkasan", "Simetri"],
+                    ["viz_pemdas", "Urutan Operasi (PEMDAS / KABATAKU)", "Step-by-step highlight prioritas kurung, pangkat, kali/bagi, tambah/kurang", "Bilangan"],
+                    ["viz_fraction_ratio", "Pecahan, Persen, Rasio & Pembulatan", "Batang pecahan, pita proporsi a:b=c:d & garis bilangan pembulatan", "Pecahan"],
+                    ["viz_algebra_studio", "Studio Aljabar (Suku, PLSV & Pola)", "Suku sejenis, substitusi, timbangan PLSV ax+b=c & pola titik bilangan", "Aljabar"],
+                  ] as const
+                ).map(([kind, lbl, desc, badge]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    data-testid={`insert-v13-${kind}`}
+                    onClick={() => onInsertV13Widget(kind)}
+                    className="flex w-full items-start justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-2.5 py-2 text-left transition hover:border-blue-400 hover:bg-blue-50/40 active:scale-[0.99]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-slate-800">{lbl}</div>
+                      <p className="mt-0.5 text-[10px] leading-snug text-slate-500">{desc}</p>
+                    </div>
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 shrink-0">
+                      {badge}
+                    </span>
+                  </button>
+                ))}
               </>
             )}
           </div>

@@ -9,7 +9,7 @@
  * - listening={false} by default
  */
 import React from "react";
-import { Group, Rect, Circle, Line, Text as KonvaText, Arrow } from "react-konva";
+import { Group, Rect, Circle, Line, Text as KonvaText, Arrow, Arc } from "react-konva";
 import type Konva from "konva";
 import type { BoardObject } from "@ai-classroom/whiteboard-core";
 import {
@@ -25,6 +25,7 @@ import {
   type StrokeStyleKind,
 } from "@/lib/excalidrawEngine";
 import { getCachedPlanarRegions } from "@/lib/regionPartition";
+import { generateCanonical2DLabels } from "@ai-classroom/geometry-core";
 
 export interface BoundingBox {
   x: number;
@@ -86,6 +87,41 @@ export function generateStarPoints(
     pts.push(cx + r * Math.cos(angle), cy + r * Math.sin(angle));
   }
   return pts;
+}
+
+const CANONICAL_LABEL_2D_TYPES = new Set([
+  "rect",
+  "circle",
+  "ellipse",
+  "triangle",
+  "rhombus",
+  "trapezoid",
+  "parallelogram",
+  "kite",
+  "pentagon",
+  "hexagon",
+  "polygon",
+]);
+
+function renderCanonical2DLabelNodes(obj: BoardObject, bbox: BoundingBox) {
+  const raw = obj.props as Record<string, unknown>;
+  if (raw.showCanonicalLabels === false) return null;
+  if (!CANONICAL_LABEL_2D_TYPES.has(obj.object_type)) return null;
+  if (Math.max(bbox.w, bbox.h) < 36) return null;
+  const labels = generateCanonical2DLabels(obj.object_type, raw, 14).filter((l) => l.layer === 1);
+  if (labels.length === 0) return null;
+  return labels.map((lbl, idx) => (
+    <KonvaText
+      key={`canon-${obj.id}-${idx}`}
+      x={lbl.labelPos.x - 5}
+      y={lbl.labelPos.y - 7}
+      text={lbl.label}
+      fontSize={13}
+      fontStyle="bold"
+      fill="#0f172a"
+      listening={false}
+    />
+  ));
 }
 
 export function computeObjectBbox(obj: BoardObject): BoundingBox {
@@ -178,6 +214,13 @@ export function computeObjectBbox(obj: BoardObject): BoundingBox {
       const minX = Math.min(x1, x2);
       const minY = Math.min(y1, y2);
       return { x: minX, y: minY, w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+    }
+    case "right_angle_marker":
+    case "angle_arc": {
+      const vx = Number(p.vx ?? p.x ?? 0);
+      const vy = Number(p.vy ?? p.y ?? 0);
+      const r = Number(p.radius ?? p.size ?? 30) + 12;
+      return { x: vx - r, y: vy - r, w: r * 2, h: r * 2 };
     }
     case "text":
     case "annotation": {
@@ -416,7 +459,8 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
       const hachureSegs = useHachure ? generateHachureSegments(rx, ry, rw, rh, fillStyle, 11) : [];
       const roughPaths = roughness > 0 ? generateSketchyRectPaths(rx, ry, rw, rh, roughness, obj.id) : null;
 
-      if (roughPaths || useHachure || shapeLabel) {
+      const canonLabels = renderCanonical2DLabelNodes(obj, { x: rx, y: ry, w: rw, h: rh });
+      if (roughPaths || useHachure || shapeLabel || canonLabels) {
         return (
           <Group
             id={obj.id}
@@ -482,6 +526,7 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
                 listening={false}
               />
             )}
+            {canonLabels}
           </Group>
         );
       }
@@ -510,25 +555,29 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
         />
       );
     }
-    case "circle":
+    case "circle": {
+      const cx = Number(p.x ?? 0);
+      const cy = Number(p.y ?? 0);
+      const cr = Number(p.r ?? p.radius ?? 40);
+      const canonLabels = renderCanonical2DLabelNodes(obj, { x: cx - cr, y: cy - cr, w: cr * 2, h: cr * 2 });
       return (
-        <Circle
-          id={obj.id}
-          ref={refCallback}
-          x={p.x ?? 0}
-          y={p.y ?? 0}
-          radius={p.r ?? p.radius ?? 40}
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          dash={dashArr}
-          opacity={exOpacity}
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening}>
+          <Circle
+            x={cx}
+            y={cy}
+            radius={cr}
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            dash={dashArr}
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {canonLabels}
+        </Group>
       );
+    }
     case "ellipse": {
       const cx = Number(p.cx ?? p.x ?? 0);
       const cy = Number(p.cy ?? p.y ?? 0);
@@ -575,30 +624,33 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
               listening={false}
             />
           )}
+          {renderCanonical2DLabelNodes(obj, { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 })}
         </Group>
       );
     }
-    case "triangle":
+    case "triangle": {
+      const triPts = [p.x1 ?? 0, p.y1 ?? 0, p.x2 ?? 50, p.y2 ?? 80, p.x3 ?? 100, p.y3 ?? 0];
+      const triBbox = computeObjectBbox(obj);
+      const canonLabels = renderCanonical2DLabelNodes(obj, triBbox);
       return (
-        <Line
-          id={obj.id}
-          ref={refCallback}
-          points={[p.x1 ?? 0, p.y1 ?? 0, p.x2 ?? 50, p.y2 ?? 80, p.x3 ?? 100, p.y3 ?? 0]}
-          closed
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          dash={dashArr}
-          opacity={exOpacity}
-          lineCap="round"
-          lineJoin="round"
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-          {...lineRotProps}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening} {...lineRotProps}>
+          <Line
+            points={triPts}
+            closed
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            dash={dashArr}
+            lineCap="round"
+            lineJoin="round"
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {canonLabels}
+        </Group>
       );
+    }
     case "rhombus": {
       const cx = Number(p.cx ?? p.x ?? 0);
       const cy = Number(p.cy ?? p.y ?? 0);
@@ -647,6 +699,7 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
               listening={false}
             />
           )}
+          {renderCanonical2DLabelNodes(obj, { x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 })}
         </Group>
       );
     }
@@ -657,27 +710,26 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
       const topW = Number(p.topW ?? bottomW * 0.6);
       const h = Number(p.h ?? 80);
       return (
-        <Line
-          id={obj.id}
-          ref={refCallback}
-          points={[
-            cx - topW / 2, cy - h / 2,
-            cx + topW / 2, cy - h / 2,
-            cx + bottomW / 2, cy + h / 2,
-            cx - bottomW / 2, cy + h / 2,
-          ]}
-          closed
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          lineCap="round"
-          lineJoin="round"
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-          {...lineRotProps}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening} {...lineRotProps}>
+          <Line
+            points={[
+              cx - topW / 2, cy - h / 2,
+              cx + topW / 2, cy - h / 2,
+              cx + bottomW / 2, cy + h / 2,
+              cx - bottomW / 2, cy + h / 2,
+            ]}
+            closed
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            lineCap="round"
+            lineJoin="round"
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {renderCanonical2DLabelNodes(obj, { x: cx - bottomW / 2, y: cy - h / 2, w: bottomW, h })}
+        </Group>
       );
     }
     case "parallelogram": {
@@ -687,27 +739,26 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
       const h = Number(p.h ?? 70);
       const skew = Number(p.skew ?? 24);
       return (
-        <Line
-          id={obj.id}
-          ref={refCallback}
-          points={[
-            cx - w / 2 + skew, cy - h / 2,
-            cx + w / 2, cy - h / 2,
-            cx + w / 2 - skew, cy + h / 2,
-            cx - w / 2, cy + h / 2,
-          ]}
-          closed
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          lineCap="round"
-          lineJoin="round"
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-          {...lineRotProps}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening} {...lineRotProps}>
+          <Line
+            points={[
+              cx - w / 2 + skew, cy - h / 2,
+              cx + w / 2, cy - h / 2,
+              cx + w / 2 - skew, cy + h / 2,
+              cx - w / 2, cy + h / 2,
+            ]}
+            closed
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            lineCap="round"
+            lineJoin="round"
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {renderCanonical2DLabelNodes(obj, { x: cx - w / 2, y: cy - h / 2, w, h })}
+        </Group>
       );
     }
     case "kite": {
@@ -716,27 +767,26 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
       const w = Number(p.w ?? 90);
       const h = Number(p.h ?? 120);
       return (
-        <Line
-          id={obj.id}
-          ref={refCallback}
-          points={[
-            cx, cy - h / 2,
-            cx + w / 2, cy - h * 0.12,
-            cx, cy + h / 2,
-            cx - w / 2, cy - h * 0.12,
-          ]}
-          closed
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          lineCap="round"
-          lineJoin="round"
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-          {...lineRotProps}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening} {...lineRotProps}>
+          <Line
+            points={[
+              cx, cy - h / 2,
+              cx + w / 2, cy - h * 0.12,
+              cx, cy + h / 2,
+              cx - w / 2, cy - h * 0.12,
+            ]}
+            closed
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            lineCap="round"
+            lineJoin="round"
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {renderCanonical2DLabelNodes(obj, { x: cx - w / 2, y: cy - h / 2, w, h })}
+        </Group>
       );
     }
     case "pentagon": {
@@ -744,21 +794,21 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
       const cy = Number(p.cy ?? p.y ?? 0);
       const r = Number(p.r ?? 40);
       return (
-        <Line
-          id={obj.id}
-          ref={refCallback}
-          points={generateRegularPolygonPoints(cx, cy, r, 5)}
-          closed
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          lineCap="round"
-          lineJoin="round"
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening}>
+          <Line
+            points={generateRegularPolygonPoints(cx, cy, r, 5)}
+            closed
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            lineCap="round"
+            lineJoin="round"
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {renderCanonical2DLabelNodes(obj, { x: cx - r, y: cy - r, w: r * 2, h: r * 2 })}
+        </Group>
       );
     }
     case "hexagon": {
@@ -766,21 +816,21 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
       const cy = Number(p.cy ?? p.y ?? 0);
       const r = Number(p.r ?? 40);
       return (
-        <Line
-          id={obj.id}
-          ref={refCallback}
-          points={generateRegularPolygonPoints(cx, cy, r, 6)}
-          closed
-          fill={p.fill ?? "transparent"}
-          stroke={p.stroke ?? "#6366f1"}
-          strokeWidth={strokeW}
-          lineCap="round"
-          lineJoin="round"
-          listening={listening}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-          hitStrokeWidth={hitW}
-        />
+        <Group id={obj.id} ref={refCallback} opacity={exOpacity} listening={listening}>
+          <Line
+            points={generateRegularPolygonPoints(cx, cy, r, 6)}
+            closed
+            fill={p.fill ?? "transparent"}
+            stroke={p.stroke ?? "#6366f1"}
+            strokeWidth={strokeW}
+            lineCap="round"
+            lineJoin="round"
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          {renderCanonical2DLabelNodes(obj, { x: cx - r, y: cy - r, w: r * 2, h: r * 2 })}
+        </Group>
       );
     }
     case "star": {
@@ -867,6 +917,145 @@ function RenderObjectComponent({ obj, onNodeRef, listening = false }: RenderObje
           hitStrokeWidth={hitW}
         />
       );
+    case "right_angle_marker": {
+      const vx = Number(p.vx ?? p.x ?? 0);
+      const vy = Number(p.vy ?? p.y ?? 0);
+      const u1x = Number(p.u1x ?? 1);
+      const u1y = Number(p.u1y ?? 0);
+      const u2x = Number(p.u2x ?? 0);
+      const u2y = Number(p.u2y ?? -1);
+      const sz = Number(p.size ?? p.radius ?? 24);
+      const p1x = vx + u1x * sz;
+      const p1y = vy + u1y * sz;
+      const cornerX = vx + (u1x + u2x) * sz;
+      const cornerY = vy + (u1y + u2y) * sz;
+      const p2x = vx + u2x * sz;
+      const p2y = vy + u2y * sz;
+      const label = String(p.label ?? "90°");
+      const bisX = u1x + u2x;
+      const bisY = u1y + u2y;
+      const bisLen = Math.hypot(bisX, bisY) || 1;
+      const pillW = Math.max(30, label.length * 8 + 10);
+      const pillH = 18;
+      const lcx = vx + (bisX / bisLen) * (sz * 1.75);
+      const lcy = vy + (bisY / bisLen) * (sz * 1.75);
+      const strokeColor = String(p.stroke ?? "#2563eb");
+      return (
+        <Group id={obj.id} ref={refCallback} listening={listening}>
+          <Line
+            points={[vx, vy, p1x, p1y, cornerX, cornerY, p2x, p2y]}
+            closed
+            fill="rgba(37, 99, 235, 0.14)"
+            stroke="transparent"
+            listening={false}
+          />
+          <Line
+            points={[p1x, p1y, cornerX, cornerY, p2x, p2y]}
+            stroke={strokeColor}
+            strokeWidth={Math.max(2, strokeW)}
+            lineCap="round"
+            lineJoin="miter"
+            listening={listening}
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          <Rect
+            x={lcx - pillW / 2}
+            y={lcy - pillH / 2}
+            width={pillW}
+            height={pillH}
+            cornerRadius={5}
+            fill="rgba(255, 255, 255, 0.94)"
+            stroke="rgba(37, 99, 235, 0.25)"
+            strokeWidth={1}
+            listening={false}
+          />
+          <KonvaText
+            x={lcx - pillW / 2}
+            y={lcy - pillH / 2 + 2}
+            width={pillW}
+            align="center"
+            text={label}
+            fontSize={12}
+            fontStyle="bold"
+            fontFamily="Inter, system-ui, sans-serif"
+            fill={strokeColor}
+            listening={false}
+          />
+        </Group>
+      );
+    }
+    case "angle_arc": {
+      const vx = Number(p.vx ?? p.x ?? 0);
+      const vy = Number(p.vy ?? p.y ?? 0);
+      const rawRadius = Number(p.radius ?? 30);
+      const startAngle = Number(p.startAngle ?? 0);
+      const sweepAngle = Number(p.sweepAngle ?? 45);
+      // For narrow acute angles (< 30°), expand arc radius & push label outward with crisp white pill!
+      const isNarrow = sweepAngle < 30;
+      const radius = isNarrow ? Math.max(rawRadius, 46) : rawRadius;
+      const label = String(p.label ?? `${Math.round(sweepAngle)}°`);
+      const strokeColor = String(p.stroke ?? "#2563eb");
+      const midRad = ((startAngle + sweepAngle / 2) * Math.PI) / 180;
+      const labelDist = isNarrow ? radius + 30 : radius + 20;
+      const pillW = Math.max(32, label.length * 8 + 10);
+      const pillH = 19;
+      const lcx = vx + Math.cos(midRad) * labelDist;
+      const lcy = vy + Math.sin(midRad) * labelDist;
+      return (
+        <Group id={obj.id} ref={refCallback} listening={listening}>
+          <Arc
+            x={vx}
+            y={vy}
+            innerRadius={0}
+            outerRadius={radius}
+            angle={sweepAngle}
+            rotation={startAngle}
+            fill="rgba(37, 99, 235, 0.14)"
+            stroke="transparent"
+            listening={false}
+          />
+          <Arc
+            x={vx}
+            y={vy}
+            innerRadius={radius}
+            outerRadius={radius}
+            angle={sweepAngle}
+            rotation={startAngle}
+            stroke={strokeColor}
+            strokeWidth={Math.max(2, strokeW)}
+            listening={listening}
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
+            hitStrokeWidth={hitW}
+          />
+          <Rect
+            x={lcx - pillW / 2}
+            y={lcy - pillH / 2}
+            width={pillW}
+            height={pillH}
+            cornerRadius={5}
+            fill="rgba(255, 255, 255, 0.95)"
+            stroke="rgba(37, 99, 235, 0.28)"
+            strokeWidth={1}
+            listening={false}
+          />
+          <KonvaText
+            x={lcx - pillW / 2}
+            y={lcy - pillH / 2 + 3}
+            width={pillW}
+            align="center"
+            text={label}
+            fontSize={12}
+            fontStyle="bold"
+            fontFamily="Inter, system-ui, sans-serif"
+            fill={strokeColor}
+            listening={false}
+          />
+        </Group>
+      );
+    }
     case "text":
     case "annotation":
       return (

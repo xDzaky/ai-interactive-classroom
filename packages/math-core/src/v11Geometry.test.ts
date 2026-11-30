@@ -71,7 +71,7 @@ describe("V11 Sprint 2 — Exact 3D & 2D Geometry Distance Engine", () => {
       6,
     );
     expect(res.methodBadge).toBe("Teknik Luas Segitiga");
-    expect(res.symbolicResultLatex).toBe("\\frac{1}{2}a\\sqrt{2}");
+    expect(res.symbolicResultLatex).toBe("\\frac{a\\sqrt{2}}{2}");
     expect(res.stepsLatex.some((s) => s.includes("\\cancel{\\frac{1}{2}}"))).toBe(true);
     expect(res.numericValue).toBeCloseTo(3 * Math.SQRT2, 4);
   });
@@ -95,13 +95,13 @@ describe("V11 Sprint 2 — Exact 3D & 2D Geometry Distance Engine", () => {
       { mode: "point_to_plane", point: anchors.A, planeVertices: [anchors.B, anchors.D, anchors.H, anchors.F], planeName: "BDHF" },
       6,
     );
-    expect(toBDHF.symbolicResultLatex).toBe("\\frac{1}{2}a\\sqrt{2}");
+    expect(toBDHF.symbolicResultLatex).toBe("\\frac{a\\sqrt{2}}{2}");
 
     const toBDE = solveGeometryDistance(
       { mode: "point_to_plane", point: anchors.A, planeVertices: [anchors.B, anchors.D, anchors.E], planeName: "BDE" },
       6,
     );
-    expect(toBDE.symbolicResultLatex).toBe("\\frac{1}{3}a\\sqrt{3}");
+    expect(toBDE.symbolicResultLatex).toBe("\\frac{a\\sqrt{3}}{3}");
   });
 
   it("Exhaustive: all 28 vertex pairs (12 edges, 12 face diagonals, 4 space diagonals) use real canonical vertices A..H, never 'K'", () => {

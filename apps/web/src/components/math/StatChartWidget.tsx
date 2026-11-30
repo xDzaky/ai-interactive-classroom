@@ -8,7 +8,7 @@ export interface StatChartWidgetProps {
   title: string;
   labels: string[];
   values: number[];
-  initialChartType?: 'bar' | 'line' | 'pie' | 'scatter' | 'histogram';
+  initialChartType?: 'bar' | 'line' | 'pie' | 'scatter' | 'histogram' | 'pictogram';
   onMovePosition?: (dx: number, dy: number) => void;
   onDelete?: () => void;
 }
@@ -24,7 +24,7 @@ export const StatChartWidget: React.FC<StatChartWidgetProps> = ({
   onMovePosition,
   onDelete,
 }) => {
-  const [chartType, setChartType] = useState<'bar' | 'line' | 'pie' | 'scatter'>(
+  const [chartType, setChartType] = useState<'bar' | 'line' | 'pie' | 'scatter' | 'pictogram'>(
     initialChartType === 'histogram' ? 'bar' : initialChartType,
   );
 
@@ -60,7 +60,7 @@ export const StatChartWidget: React.FC<StatChartWidgetProps> = ({
       >
         <span className="text-xs font-bold text-slate-800">{title}</span>
         <div className="flex items-center gap-1">
-          {(['bar', 'line', 'pie', 'scatter'] as const).map((ct) => (
+          {(['bar', 'line', 'pie', 'scatter', 'pictogram'] as const).map((ct) => (
             <button
               key={ct}
               type="button"
@@ -68,7 +68,7 @@ export const StatChartWidget: React.FC<StatChartWidgetProps> = ({
               onClick={() => setChartType(ct)}
               className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${chartType === ct ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600'}`}
             >
-              {ct}
+              {ct === 'pictogram' ? 'gambar' : ct}
             </button>
           ))}
           {onDelete && (
@@ -85,6 +85,37 @@ export const StatChartWidget: React.FC<StatChartWidgetProps> = ({
       </div>
 
       <div className="flex-1 p-3">
+        {chartType === 'pictogram' ? (
+          (() => {
+            const unitScale = maxV > 10 ? Math.max(2, Math.ceil(maxV / 8)) : 1;
+            return (
+              <div className="flex h-full flex-col justify-between text-xs">
+                <div className="space-y-1.5 overflow-y-auto">
+                  {labels.map((lbl, i) => {
+                    const val = Math.max(0, values[i] ?? 0);
+                    const fullIcons = Math.floor(val / unitScale);
+                    const hasHalf = (val % unitScale) >= unitScale * 0.4;
+                    return (
+                      <div key={i} className="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2 py-1">
+                        <span className="w-20 truncate font-semibold text-slate-700">{lbl}</span>
+                        <div className="flex flex-1 flex-wrap items-center gap-1 text-sm">
+                          {Array.from({ length: Math.min(12, fullIcons) }).map((_, k) => (
+                            <span key={k} className="inline-block text-blue-600">●</span>
+                          ))}
+                          {hasHalf && <span className="inline-block text-blue-400">◐</span>}
+                        </div>
+                        <span className="font-mono text-[11px] font-bold text-slate-800">{val}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 border-t border-slate-100 pt-1 text-[10px] text-slate-500">
+                  Keterangan: <span className="text-blue-600">●</span> mewakili <strong>{unitScale}</strong> satuan
+                </div>
+              </div>
+            );
+          })()
+        ) : (
         <svg viewBox="0 0 380 220" className="h-full w-full">
           {chartType === 'pie' ? (
             (() => {
@@ -171,6 +202,7 @@ export const StatChartWidget: React.FC<StatChartWidgetProps> = ({
             </>
           )}
         </svg>
+        )}
       </div>
     </div>
   );

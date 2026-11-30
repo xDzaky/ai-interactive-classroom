@@ -17,8 +17,17 @@ import type {
   IntegerOpsWidgetProps,
   InequalityGraphProps,
   DistanceCardProps,
+  DistanceCardQueryItem,
+  CartesianPlaneProps,
 } from "@ai-classroom/whiteboard-core";
 import { getActiveScene, createDefaultDistanceCardProps } from "@ai-classroom/whiteboard-core";
+import {
+  getCubeExtendedAnchors,
+  createRatioAnchor,
+  solveGeometryDistance,
+  type DistanceDerivationResult,
+  type DistanceQuery,
+} from "@ai-classroom/math-core";
 // Lazy-load heavy 3D/graph components — keeps initial bundle lean (P07-T06)
 const SolidViewer = lazy(() =>
   import("../../components/math/SolidViewer.js").then((m) => ({ default: m.SolidViewer })),
@@ -51,6 +60,41 @@ const LinearInequalityGraphWidget = lazy(() =>
 const DistanceDerivationCard = lazy(() =>
   import("../../components/math/DistanceDerivationCard.js").then((m) => ({
     default: m.DistanceDerivationCard,
+  })),
+);
+const CartesianPlaneWidget = lazy(() =>
+  import("../../components/math/CartesianPlaneWidget.js").then((m) => ({
+    default: m.CartesianPlaneWidget,
+  })),
+);
+const AngleTransversalWidget = lazy(() =>
+  import("../../components/math/AngleTransversalWidget.js").then((m) => ({
+    default: m.AngleTransversalWidget,
+  })),
+);
+const CircleAnatomyWidget = lazy(() =>
+  import("../../components/math/CircleAnatomyWidget.js").then((m) => ({
+    default: m.CircleAnatomyWidget,
+  })),
+);
+const SymmetryLabWidget = lazy(() =>
+  import("../../components/math/SymmetryLabWidget.js").then((m) => ({
+    default: m.SymmetryLabWidget,
+  })),
+);
+const PemdasStepperWidget = lazy(() =>
+  import("../../components/helpers/PemdasStepperWidget.js").then((m) => ({
+    default: m.PemdasStepperWidget,
+  })),
+);
+const FractionRatioWidget = lazy(() =>
+  import("../../components/helpers/FractionRatioWidget.js").then((m) => ({
+    default: m.FractionRatioWidget,
+  })),
+);
+const AlgebraStudioWidget = lazy(() =>
+  import("../../components/helpers/AlgebraStudioWidget.js").then((m) => ({
+    default: m.AlgebraStudioWidget,
   })),
 );
 import { GraphViewer, type ExpressionEntry } from "../../components/math/GraphViewer.js";
@@ -222,7 +266,8 @@ interface VizSolidOverlayProps {
   onEdit2D?: () => void;
   onMove?: (x: number, y: number) => void;
   onUpdateParams?: (params: SolidParams) => void;
-  onOpenDistanceCard?: (tab: "distance" | "cube_16") => void;
+  onOpenDistanceCard?: (tab: "distance" | "cube_16" | "encyclopedia") => void;
+  activeDistanceResult?: DistanceDerivationResult | null;
 }
 
 function VizSolidOverlay({
@@ -247,6 +292,7 @@ function VizSolidOverlay({
   onMove,
   onUpdateParams,
   onOpenDistanceCard,
+  activeDistanceResult = null,
 }: VizSolidOverlayProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { x: wx, y: wy } = extractTransform(obj);
@@ -372,6 +418,7 @@ function VizSolidOverlay({
               }
               onParamsChange={onUpdateParams}
               onOpenDistanceCard={onOpenDistanceCard}
+              activeDistanceResult={activeDistanceResult}
             />
           ) : (
             <SolidViewer
@@ -853,7 +900,14 @@ export function WhiteboardOverlay({
               obj.object_type === "subject_helper" ||
               obj.object_type === "viz_integer_ops" ||
               obj.object_type === "viz_inequality_graph" ||
-              obj.object_type === "viz_distance_card")
+              obj.object_type === "viz_distance_card" ||
+              obj.object_type === "viz_cartesian" ||
+              obj.object_type === "viz_angle_lab" ||
+              obj.object_type === "viz_circle_anatomy" ||
+              obj.object_type === "viz_symmetry_lab" ||
+              obj.object_type === "viz_pemdas" ||
+              obj.object_type === "viz_fraction_ratio" ||
+              obj.object_type === "viz_algebra_studio")
         ),
     [scene]
   );
@@ -927,6 +981,61 @@ export function WhiteboardOverlay({
     setSnapshots((prev) => ({ ...prev, [id]: url }));
   }, []);
 
+  // V12 Hukum 4: Single-source derivation-to-geometry binding between linked DistanceCard & 3D Solid
+  const linkedDistanceBySolidId = useMemo(() => {
+    const map: Record<string, DistanceDerivationResult> = {};
+    const anchors = getCubeExtendedAnchors();
+    const planes: Record<string, string[]> = {
+      BCGF: ["B", "C", "G", "F"],
+      DCGH: ["D", "C", "G", "H"],
+      EFGH: ["E", "F", "G", "H"],
+      BDHF: ["B", "D", "H", "F"],
+      ACGE: ["A", "C", "G", "E"],
+      BDE: ["B", "D", "E"],
+      BDG: ["B", "D", "G"],
+      CFH: ["C", "F", "H"],
+    };
+    const resolveAnchor = (label: string, ratio?: DistanceCardQueryItem["p1Ratio"]) => {
+      if (ratio && anchors[ratio.u] && anchors[ratio.v]) {
+        return createRatioAnchor(anchors[ratio.u], anchors[ratio.v], ratio.m, ratio.n, ratio.label ?? label);
+      }
+      return anchors[label] ?? anchors.A;
+    };
+    for (const o of vizObjects) {
+      if (o.object_type !== "viz_distance_card") continue;
+      const p = o.props as unknown as DistanceCardProps;
+      if (!p.linkedObjectId || !Array.isArray(p.queries) || p.queries.length === 0) continue;
+      const item = p.queries[p.queries.length - 1];
+      let q: DistanceQuery | null = null;
+      if (item.mode === "point_to_point") {
+        q = { mode: "point_to_point", p1: resolveAnchor(item.p1Label, item.p1Ratio), p2: resolveAnchor(item.p2Label ?? "G", item.p2Ratio) };
+      } else if (item.mode === "point_to_line") {
+        q = {
+          mode: "point_to_line",
+          point: resolveAnchor(item.p1Label, item.p1Ratio),
+          lineStart: resolveAnchor(item.lineStartLabel ?? "B"),
+          lineEnd: resolveAnchor(item.lineEndLabel ?? "E"),
+        };
+      } else if (item.mode === "point_to_plane") {
+        const pn = item.planeName ?? "BDHF";
+        const keys = planes[pn] ?? ["B", "D", "H", "F"];
+        q = { mode: "point_to_plane", point: resolveAnchor(item.p1Label, item.p1Ratio), planeVertices: keys.map((k) => anchors[k] ?? anchors.B), planeName: pn };
+      } else if (item.mode === "line_to_line") {
+        q = {
+          mode: "line_to_line",
+          line1Start: resolveAnchor(item.lineStartLabel ?? item.p1Label ?? "A"),
+          line1End: resolveAnchor(item.lineEndLabel ?? item.p2Label ?? "E"),
+          line2Start: resolveAnchor(item.line2StartLabel ?? "B"),
+          line2End: resolveAnchor(item.line2EndLabel ?? "D"),
+        };
+      }
+      if (q) {
+        map[p.linkedObjectId] = solveGeometryDistance(q, p.edgeLength ?? 6, "a");
+      }
+    }
+    return map;
+  }, [vizObjects]);
+
   if (vizObjects.length === 0) return null;
 
   return (
@@ -991,6 +1100,7 @@ export function WhiteboardOverlay({
             onEdit2D={onEdit2DSolid ? () => onEdit2DSolid(obj) : undefined}
             onMove={onMoveObject ? (nx, ny) => onMoveObject(obj.id, nx, ny) : undefined}
             onUpdateParams={onUpdateSolidParams ? (np) => onUpdateSolidParams(obj.id, np) : undefined}
+            activeDistanceResult={linkedDistanceBySolidId[obj.id] ?? null}
           />
         ) : obj.object_type === "math_block" ? (
           <MathBlockOverlay
@@ -1361,6 +1471,101 @@ export function WhiteboardOverlay({
                     : undefined
                 }
               />
+            </Suspense>
+          </ViewportSyncedOverlayBox>
+        ) : obj.object_type === "viz_cartesian" ? (
+          <ViewportSyncedOverlayBox
+            key={obj.id}
+            testId={`viz-cartesian-${obj.id}`}
+            wx={Number((obj.props as Record<string, unknown>).x ?? 180)}
+            wy={Number((obj.props as Record<string, unknown>).y ?? 90)}
+            w={Number((obj.props as Record<string, unknown>).w ?? (obj.props as Record<string, unknown>).width ?? 740)}
+            h={Number((obj.props as Record<string, unknown>).h ?? (obj.props as Record<string, unknown>).height ?? 470)}
+            zIndex={Boolean(selectedIds?.includes(obj.id)) ? 26 : 20}
+            view={view}
+            viewportController={viewportController}
+          >
+            <Suspense fallback={<div className="h-full w-full rounded-[10px] border border-slate-200 bg-white" />}>
+              <CartesianPlaneWidget
+                id={obj.id}
+                props={obj.props as unknown as CartesianPlaneProps}
+                selected={Boolean(selectedIds?.includes(obj.id))}
+                onSelect={(e) => setSelectedSolid(obj.id, Boolean(e?.shiftKey || e?.ctrlKey || e?.metaKey))}
+                onUpdateProps={(patch) => onUpdateObjectProps?.(obj.id, patch as Record<string, unknown>)}
+                onDelete={onDeleteObject ? () => onDeleteObject(obj.id) : undefined}
+                onSendToMathBlock={
+                  onCreateObject
+                    ? (latex) => {
+                        const p = obj.props as Record<string, unknown>;
+                        onCreateObject("math_block", { x: Number(p.x ?? 180) + 24, y: Number(p.y ?? 90) + 490, w: 380, h: 130, latex });
+                      }
+                    : undefined
+                }
+                onMovePosition={
+                  onMoveObject
+                    ? (dx, dy) => {
+                        const p = obj.props as Record<string, unknown>;
+                        const s = viewportController?.getState().scale ?? view.scale;
+                        onMoveObject(obj.id, Number(p.x ?? 180) + dx / (s || 1), Number(p.y ?? 90) + dy / (s || 1));
+                      }
+                    : undefined
+                }
+              />
+            </Suspense>
+          </ViewportSyncedOverlayBox>
+        ) : obj.object_type === "viz_angle_lab" ||
+          obj.object_type === "viz_circle_anatomy" ||
+          obj.object_type === "viz_symmetry_lab" ||
+          obj.object_type === "viz_pemdas" ||
+          obj.object_type === "viz_fraction_ratio" ||
+          obj.object_type === "viz_algebra_studio" ? (
+          <ViewportSyncedOverlayBox
+            key={obj.id}
+            testId={`${obj.object_type}-${obj.id}`}
+            wx={Number((obj.props as Record<string, unknown>).x ?? 220)}
+            wy={Number((obj.props as Record<string, unknown>).y ?? 100)}
+            w={Number((obj.props as Record<string, unknown>).w ?? (obj.props as Record<string, unknown>).width ?? 540)}
+            h={Number((obj.props as Record<string, unknown>).h ?? (obj.props as Record<string, unknown>).height ?? 430)}
+            zIndex={Boolean(selectedIds?.includes(obj.id)) ? 26 : 20}
+            view={view}
+            viewportController={viewportController}
+          >
+            <Suspense fallback={<div className="h-full w-full rounded-[10px] border border-slate-200 bg-white" />}>
+              {(() => {
+                const isSel = Boolean(selectedIds?.includes(obj.id));
+                const onSel = (e?: React.PointerEvent) => setSelectedSolid(obj.id, Boolean(e?.shiftKey || e?.ctrlKey || e?.metaKey));
+                const onDel = onDeleteObject ? () => onDeleteObject(obj.id) : undefined;
+                const onMove = onMoveObject
+                  ? (dx: number, dy: number) => {
+                      const p = obj.props as Record<string, unknown>;
+                      const s = viewportController?.getState().scale ?? view.scale;
+                      onMoveObject(obj.id, Number(p.x ?? 220) + dx / (s || 1), Number(p.y ?? 100) + dy / (s || 1));
+                    }
+                  : undefined;
+                const onSend = onCreateObject
+                  ? (latex: string) => {
+                      const p = obj.props as Record<string, unknown>;
+                      onCreateObject("math_block", { x: Number(p.x ?? 220) + 20, y: Number(p.y ?? 100) + 450, w: 360, h: 130, latex });
+                    }
+                  : undefined;
+
+                if (obj.object_type === "viz_angle_lab") {
+                  return <AngleTransversalWidget id={obj.id} selected={isSel} onSelect={onSel} onMovePosition={onMove} onDelete={onDel} onSendToMathBlock={onSend} />;
+                }
+                if (obj.object_type === "viz_circle_anatomy") {
+                  return <CircleAnatomyWidget id={obj.id} selected={isSel} onSelect={onSel} onMovePosition={onMove} onDelete={onDel} onSendToMathBlock={onSend} />;
+                }
+                if (obj.object_type === "viz_symmetry_lab") {
+                  return <SymmetryLabWidget id={obj.id} selected={isSel} onSelect={onSel} onMovePosition={onMove} onDelete={onDel} />;
+                }
+                if (obj.object_type === "viz_pemdas") {
+                  return <PemdasStepperWidget id={obj.id} selected={isSel} onSelect={onSel} onMovePosition={onMove} onDelete={onDel} onSendToMathBlock={onSend} />;
+                }
+                if (obj.object_type === "viz_fraction_ratio") {
+                  return <FractionRatioWidget id={obj.id} selected={isSel} onSelect={onSel} onMovePosition={onMove} onDelete={onDel} />;
+                }
+                return <AlgebraStudioWidget id={obj.id} selected={isSel} onSelect={onSel} onMovePosition={onMove} onDelete={onDel} onSendToMathBlock={onSend} />;
+              })()}
             </Suspense>
           </ViewportSyncedOverlayBox>
         ) : obj.object_type === "simulation" ? (

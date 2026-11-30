@@ -43,7 +43,11 @@ import {
   buildDodecahedron,
   triangulateFace3D,
   verifyEulerCharacteristic,
+  generateCanonical3DLabels,
+  pickFrontMostVertex3D,
+  type ProjectedVertexCandidate,
 } from '@ai-classroom/geometry-core';
+import type { DistanceDerivationResult } from '@ai-classroom/math-core';
 import { buildThreeGeometry } from '@/lib/threeGeometry';
 import {
   createFaceTexture,
@@ -91,7 +95,9 @@ export interface TongchuangSolidWidgetProps {
   onCloseToolbar?: () => void;
   onMovePosition?: (dx: number, dy: number) => void;
   onParamsChange?: (next: SolidParams) => void;
-  onOpenDistanceCard?: (tab: 'distance' | 'cube_16') => void;
+  onOpenDistanceCard?: (tab: 'distance' | 'cube_16' | 'encyclopedia') => void;
+  /** V12 Hukum 4: Single-source derivation-to-geometry binding from solveGeometryDistance() */
+  activeDistanceResult?: DistanceDerivationResult | null;
   compact?: boolean;
 }
 
@@ -313,6 +319,7 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
   onMovePosition,
   onParamsChange,
   onOpenDistanceCard,
+  activeDistanceResult = null,
   compact = false,
 }) => {
   const isWeakDevice = useWeakDevice();
@@ -325,7 +332,8 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
   const [showGimbal, setShowGimbal] = useState(true);
   const [snap15Deg, setSnap15Deg] = useState(false);
   const [gimbalHud, setGimbalHud] = useState<GimbalHUDState>({ activeAxis: null, angleDeg: 0, dragging: false });
-  const [showLabels, setShowLabels] = useState(false);
+  // V12 Hukum 2: Canonical Auto-Labeling (A-H, T.ABCD, ABC.DEF, O₁/O₂, T/O, O/N/S) active by default!
+  const [showLabels, setShowLabels] = useState(true);
   const [showGuides, setShowGuides] = useState(false);
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
   const [planeOffset, setPlaneOffset] = useState<number>(0); // -1..1 for slice slider
@@ -397,10 +405,18 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
     }
   }, [localParams, extendedKind, compoundParts]);
 
-  const interactiveNodes = useMemo(
-    () => (polyhedron ? getInteractiveNodes(polyhedron) : []),
-    [polyhedron]
-  );
+  const interactiveNodes = useMemo<InteractiveNode[]>(() => {
+    if (polyhedron) return getInteractiveNodes(polyhedron);
+    // V12 Hukum 2: Curved solids (cylinder, cone, sphere, torus) get canonical Layer-1 auto-labels!
+    return generateCanonical3DLabels(localParams, null)
+      .filter((l) => l.layer === 1)
+      .map((l) => ({
+        id: l.id,
+        label: l.label,
+        pos: l.pos,
+        kind: 'vertex' as const,
+      }));
+  }, [polyhedron, localParams]);
 
   // Compute cross-section (either 3 clicked points OR interactive plane slider!)
   const sectionPolygon = useMemo<SectionPolygon | null>(() => {
@@ -452,6 +468,7 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const solidGroupRef = useRef<THREE.Group | null>(null);
   const sectionGroupRef = useRef<THREE.Group | null>(null);
+  const distanceOverlayGroupRef = useRef<THREE.Group | null>(null);
   const faceEntriesRef = useRef<
     { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; normal: [number, number, number]; fIdx: number }[]
   >([]);
@@ -534,10 +551,13 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
 
     const solidGroup = new THREE.Group();
     const sectionGroup = new THREE.Group();
+    const distanceOverlayGroup = new THREE.Group();
     solidGroup.add(sectionGroup);
+    solidGroup.add(distanceOverlayGroup);
     scene.add(solidGroup);
     solidGroupRef.current = solidGroup;
     sectionGroupRef.current = sectionGroup;
+    distanceOverlayGroupRef.current = distanceOverlayGroup;
 
     // 3D 360° 3-Axis Quaternion Rotation Gimbal Ring Gizmo (inscribed inside object)
     const gimbal = new RotationGimbal3D(1.38);
@@ -592,20 +612,51 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
         return;
       }
       if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
-      raycaster.setFromCamera(getNdc(e), camera);
 
-      const visibleMeshes = nodeMeshesRef.current.filter((n) => n.mesh.visible).map((n) => n.mesh);
-      const hits = raycaster.intersectObjects(visibleMeshes, false);
-      if (hits.length > 0) {
-        const found = nodeMeshesRef.current.find((n) => n.mesh === hits[0].object);
-        if (found) {
-          setMode('section');
-          setUsePlaneSlider(false);
-          setSelectedNodes((prev) => {
-            if (prev.includes(found.node.id)) return prev.filter((x) => x !== found.node.id);
-            return prev.length >= 3 ? [prev[1], prev[2], found.node.id] : [...prev, found.node.id];
-          });
+      // V12 Hukum 3: Front-Most 3D Vertex Picking (sort candidates within 18px by Euclidean distance to camera!)
+      const rect = renderer.domElement.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+      const cw = rect.width || 1;
+      const ch = rect.height || 1;
+      const wp = new THREE.Vector3();
+      const proj = new THREE.Vector3();
+      const screenCandidates: ProjectedVertexCandidate[] = [];
+
+      for (const item of nodeMeshesRef.current) {
+        if (!item.mesh.visible) continue;
+        item.mesh.getWorldPosition(wp);
+        const camDist = camera.position.distanceTo(wp);
+        proj.copy(wp).project(camera);
+        if (proj.z < -1 || proj.z > 1) continue;
+        screenCandidates.push({
+          id: item.node.id,
+          label: item.node.label,
+          screenX: (proj.x * 0.5 + 0.5) * cw,
+          screenY: (-proj.y * 0.5 + 0.5) * ch,
+          cameraDistance: camDist,
+        });
+      }
+
+      const frontMost = pickFrontMostVertex3D(clickX, clickY, screenCandidates, 18);
+      let pickedId: string | null = frontMost?.id ?? null;
+
+      if (!pickedId) {
+        raycaster.setFromCamera(getNdc(e), camera);
+        const visibleMeshes = nodeMeshesRef.current.filter((n) => n.mesh.visible).map((n) => n.mesh);
+        const hits = raycaster.intersectObjects(visibleMeshes, false);
+        if (hits.length > 0) {
+          pickedId = nodeMeshesRef.current.find((n) => n.mesh === hits[0].object)?.node.id ?? null;
         }
+      }
+
+      if (pickedId) {
+        setMode('section');
+        setUsePlaneSlider(false);
+        setSelectedNodes((prev) => {
+          if (prev.includes(pickedId!)) return prev.filter((x) => x !== pickedId);
+          return prev.length >= 3 ? [prev[1], prev[2], pickedId!] : [...prev, pickedId!];
+        });
       }
     };
 
@@ -774,8 +825,9 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
     const sectionGroup = sectionGroupRef.current;
     if (!solidGroup || !sectionGroup) return;
 
-    // Remove previous solid meshes while preserving sectionGroup
-    const toRemove = solidGroup.children.filter((c) => c !== sectionGroup);
+    // Remove previous solid meshes while preserving sectionGroup & distanceOverlayGroup
+    const distGroup = distanceOverlayGroupRef.current;
+    const toRemove = solidGroup.children.filter((c) => c !== sectionGroup && c !== distGroup);
     for (const child of toRemove) {
       solidGroup.remove(child);
       if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.LineSegments) {
@@ -799,11 +851,17 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
     if (extendedKind === 'custom_colored_extrude' && customSurface) {
       // Multi-region extruded 3D solid preserving 100% of user's custom colors & divider lines!
       centerRef.current = [0, 0, 0];
-      const normScale = 1.02;
-      baseScaleRef.current = normScale;
-      solidGroup.scale.setScalar(normScale);
       const depthW = typeof extraParams?.depthWorld === 'number' ? extraParams.depthWorld : 2.1;
       const extrudeGroup = buildCustomExtruded3DGroup(customSurface, depthW);
+      // Auto-normalize scale to fill the 3D viewport proportionally just like standard polyhedra
+      // so wide/flat 2D shapes (e.g. 360x80 trapezoid/parallelogram) NEVER shrink into tiny 3D models!
+      const box3 = new THREE.Box3().setFromObject(extrudeGroup);
+      const size3 = new THREE.Vector3();
+      box3.getSize(size3);
+      const maxExtent = Math.max(size3.x, size3.y, size3.z, 1);
+      const normScale = Math.max(1.25, Math.min(2.65, 3.6 / maxExtent));
+      baseScaleRef.current = normScale;
+      solidGroup.scale.setScalar(normScale);
       solidGroup.add(extrudeGroup);
     } else if (localParams.type === 'sphere' && customSurface && customSurface.regions.length > 0) {
       // Exact distortion-free 3D colored sphere with projected meridian divider lines!
@@ -1165,6 +1223,20 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
           makeRing(0, 0);
           makeRing(Math.PI / 2, 0);
         }
+
+        // V12 Hukum 2: Add invisible anchor meshes for curved solid canonical labels (O₁/O₂, T/O, O/N/S, A)
+        if (interactiveNodes.length > 0) {
+          const anchorGeom = new THREE.SphereGeometry(0.06 / normScale, 8, 8);
+          for (const node of interactiveNodes) {
+            const tp = toThree(node.pos);
+            const mat = new THREE.MeshStandardMaterial({ color: 0x4f46e5, transparent: true, opacity: 0.75 });
+            const mesh = new THREE.Mesh(anchorGeom, mat);
+            mesh.position.set(tp[0], tp[1], tp[2]);
+            mesh.visible = false;
+            solidGroup.add(mesh);
+            nodeMeshesRef.current.push({ mesh, node });
+          }
+        }
       }
     }
   }, [polyhedron, interactiveNodes, localParams, extendedKind, extraParams, theme, showGuides, texturePreset, faceCustom, compoundParts]);
@@ -1238,6 +1310,121 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
     ];
     targetCamPosRef.current = camTargets[faceIdx];
   };
+
+  // ── 2b. V12 HUKUM 4: SINGLE-SOURCE DERIVATION-TO-GEOMETRY 3D OVERLAY ───────
+  // Renders activeDistanceResult.helperGeometry directly in Three.js so the 3D visual
+  // is GUARANTEED 100% identical to the formula card (zero duplicate math in renderer!)
+  useEffect(() => {
+    const group = distanceOverlayGroupRef.current;
+    if (!group) return;
+    disposeGroup(group);
+    if (!activeDistanceResult || !polyhedron) return;
+
+    const side =
+      localParams.type === 'cube'
+        ? localParams.s
+        : localParams.type === 'cuboid'
+        ? localParams.l
+        : 5;
+    const widthD = localParams.type === 'cuboid' ? localParams.w : side;
+    const heightD = localParams.type === 'cuboid' ? localParams.h : side;
+    const center = centerRef.current;
+
+    const unitToLocal = (u: [number, number, number]): THREE.Vector3 => {
+      const scaled: Vec3 = [u[0] * side, u[1] * widthD, u[2] * heightD];
+      const tp = toThree(scaled);
+      return new THREE.Vector3(tp[0] - center[0], tp[1] - center[1], tp[2] - center[2]);
+    };
+
+    const hg = activeDistanceResult.helperGeometry;
+
+    // 1. Highlighted target plane (translucent electric blue)
+    if (hg.highlightedPlane && hg.highlightedPlane.length >= 3) {
+      const pts = hg.highlightedPlane.map(unitToLocal);
+      const posArr: number[] = [];
+      for (let i = 1; i < pts.length - 1; i++) {
+        posArr.push(
+          pts[0].x, pts[0].y, pts[0].z,
+          pts[i].x, pts[i].y, pts[i].z,
+          pts[i + 1].x, pts[i + 1].y, pts[i + 1].z,
+        );
+      }
+      const planeGeom = new THREE.BufferGeometry();
+      planeGeom.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      planeGeom.computeVertexNormals();
+      group.add(
+        new THREE.Mesh(
+          planeGeom,
+          new THREE.MeshBasicMaterial({
+            color: 0x2563eb,
+            transparent: true,
+            opacity: 0.24,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        ),
+      );
+    }
+
+    // 2. Helper right triangle (translucent crimson)
+    if (hg.helperTriangle && hg.helperTriangle.length === 3) {
+      const [t0, t1, t2] = hg.helperTriangle.map(unitToLocal);
+      const triGeom = new THREE.BufferGeometry();
+      triGeom.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute([t0.x, t0.y, t0.z, t1.x, t1.y, t1.z, t2.x, t2.y, t2.z], 3),
+      );
+      triGeom.computeVertexNormals();
+      group.add(
+        new THREE.Mesh(
+          triGeom,
+          new THREE.MeshBasicMaterial({
+            color: 0xdc2626,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        ),
+      );
+    }
+
+    // 3. Reference segments (blue-indigo lines for target line UV / skew lines)
+    if (hg.referenceSegments) {
+      for (const [rA, rB] of hg.referenceSegments) {
+        const g = new THREE.BufferGeometry().setFromPoints([unitToLocal(rA), unitToLocal(rB)]);
+        group.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x4f46e5 })));
+      }
+    }
+
+    // 4. Dashed extension segment when projection foot O falls outside UV (t < 0 or t > 1)
+    if (hg.extensionSegment) {
+      const extGeom = new THREE.BufferGeometry().setFromPoints([
+        unitToLocal(hg.extensionSegment[0]),
+        unitToLocal(hg.extensionSegment[1]),
+      ]);
+      const extLine = new THREE.Line(
+        extGeom,
+        new THREE.LineDashedMaterial({ color: 0xd97706, dashSize: 0.22, gapSize: 0.14 }),
+      );
+      extLine.computeLineDistances();
+      group.add(extLine);
+    }
+
+    // 5. Main crimson distance segment + endpoint spheres
+    const pStart = unitToLocal(hg.distanceSegment[0]);
+    const pEnd = unitToLocal(hg.distanceSegment[1]);
+    const segGeom = new THREE.BufferGeometry().setFromPoints([pStart, pEnd]);
+    group.add(new THREE.Line(segGeom, new THREE.LineBasicMaterial({ color: 0xdc2626 })));
+
+    const pinGeom = new THREE.SphereGeometry(0.11 / Math.max(0.2, baseScaleRef.current), 12, 12);
+    const pinMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d });
+    const pinA = new THREE.Mesh(pinGeom, pinMat);
+    pinA.position.copy(pStart);
+    const pinB = new THREE.Mesh(pinGeom, pinMat);
+    pinB.position.copy(pEnd);
+    group.add(pinA, pinB);
+  }, [activeDistanceResult, polyhedron, localParams]);
 
   // ── 3. IN-PLACE CROSS-SECTION REBUILD (Electric Blue Plane + Glowing Pins) ─
   useEffect(() => {
@@ -1784,6 +1971,16 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
                   <span className="mt-0.5">Kubus 16</span>
                 </button>
               )}
+              <button
+                type="button"
+                data-testid={`solid-btn-encyclopedia-${id}`}
+                onClick={() => onOpenDistanceCard('encyclopedia')}
+                title="Ensiklopedia Rumus Geometri 2D & 3D"
+                className="flex flex-col items-center rounded-xl px-2 py-1 text-[10px] font-medium text-emerald-700 hover:bg-emerald-50 transition"
+              >
+                <span className="text-sm leading-none">📚</span>
+                <span className="mt-0.5">Rumus</span>
+              </button>
             </>
           )}
 
@@ -1857,12 +2054,12 @@ export const TongchuangSolidWidget: React.FC<TongchuangSolidWidgetProps> = ({
             <span className="mt-0.5">Ukur</span>
           </button>
 
-          {polyhedron && (
+          {vertexNodes.length > 0 && (
             <button
               type="button"
               onClick={() => setShowLabels((v) => !v)}
               aria-pressed={showLabels}
-              title="Titik A-H"
+              title="Tampilkan / Sembunyikan Label Titik Kanonik"
               className={`flex flex-col items-center rounded-xl px-2 py-1 text-[10px] font-medium transition ${
                 showLabels ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100'
               }`}

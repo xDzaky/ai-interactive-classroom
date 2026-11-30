@@ -523,10 +523,12 @@ export function createConvertShapeToSolidEvent(
   solidId?: string
 ) {
   const { w: shapeW, h: shapeH } = computeShape2DBBoxSize(shape);
-  // In TongchuangSolidWidget (fov=38, dist~6.4), the 3D mesh fills ~70% of the canvas height.
-  // Scaling the container by ~1.42x ensures the 3D solid's on-screen footprint matches the 2D shape.
-  const boxH = Math.max(200, Math.min(640, Math.round(shapeH * 1.42)));
-  const boxW = Math.max(boxH, Math.min(700, Math.round(shapeW * 1.42)));
+  // In TongchuangSolidWidget (fov=38, dist~6.4), the 3D mesh fills ~70% of the canvas viewport.
+  // Scale proportionally from BOTH shapeW and shapeH (with a generous floor based on maxDim)
+  // so wide flat 2D shapes (e.g. 360x80 trapezoid/parallelogram) match their exact 2D on-screen size!
+  const maxDim = Math.max(shapeW, shapeH);
+  const boxW = Math.max(280, Math.min(760, Math.round(Math.max(shapeW * 1.55, maxDim * 1.35))));
+  const boxH = Math.max(240, Math.min(680, Math.round(Math.max(shapeH * 1.55, maxDim * 0.95))));
   const topLeftX = Math.round(proposal.position.x - boxW / 2);
   const topLeftY = Math.round(proposal.position.y - boxH / 2);
 

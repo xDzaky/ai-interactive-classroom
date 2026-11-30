@@ -84,6 +84,13 @@ export function computeObjectBbox(obj: BoardObject): BoundingBox2D {
       const r = Number(p.r ?? p.radius ?? 40);
       return { x: cx - r, y: cy - r, w: r * 2, h: r * 2 };
     }
+    case 'angle_arc':
+    case 'right_angle_marker': {
+      const vx = Number(p.vx ?? p.x ?? 0);
+      const vy = Number(p.vy ?? p.y ?? 0);
+      const r = Number(p.radius ?? p.size ?? 30) + 12;
+      return { x: vx - r, y: vy - r, w: r * 2, h: r * 2 };
+    }
     case 'ellipse': {
       const cx = Number(p.cx ?? p.x ?? 0);
       const cy = Number(p.cy ?? p.y ?? 0);

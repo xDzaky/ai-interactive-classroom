@@ -30,6 +30,8 @@ import {
   createDefaultIntegerOpsProps,
   createDefaultInequalityGraphProps,
   createDefaultDistanceCardProps,
+  createDefaultCartesianPlaneProps,
+  createDefaultV13WidgetProps,
   applyStyleToSmartTableCells,
 } from "@ai-classroom/whiteboard-core";
 import type {
@@ -119,6 +121,7 @@ import { parsePerfParam, makePerfScene } from "@/dev/perfFixture";
 import { FpsMeter } from "@/dev/FpsMeter";
 import { analyzeForManimGX } from "@ai-classroom/math-core";
 import { useHandwritingToLatex } from "@/hooks/useHandwritingToLatex";
+import { CanvasProtractorOverlay } from "@/components/whiteboard/CanvasProtractorOverlay";
 
 const TongchuangSolidWidget = lazy(() =>
   import("@/components/math/TongchuangSolidWidget").then((m) => ({
@@ -189,6 +192,7 @@ export default function PersonalRoomPage() {
   const [showQuizModal, setShowQuizModal] = useState(false);
   const [showKnowledgeModal, setShowKnowledgeModal] = useState(false);
   const [showLayersPanel, setShowLayersPanel] = useState(false);
+  const [showProtractor, setShowProtractor] = useState(false);
   const imageFileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonImportInputRef = useRef<HTMLInputElement | null>(null);
   const pptxImportInputRef = useRef<HTMLInputElement | null>(null);
@@ -1848,6 +1852,40 @@ export default function PersonalRoomPage() {
             </button>
             <button
               type="button"
+              data-testid="open-cartesian-btn"
+              onClick={() => {
+                const id = `cartesian-${Date.now()}`;
+                const props = createDefaultCartesianPlaneProps({
+                  x: 180 + Math.round(Math.random() * 40),
+                  y: 70 + Math.round(Math.random() * 30),
+                  cleanMode: true,
+                  xRange: [-10, 10],
+                  yRange: [-10, 10],
+                  gridStep: 1,
+                });
+                handleEvent({
+                  event_type: "object.created",
+                  payload: { id, object_type: "viz_cartesian", props: props as unknown as Record<string, unknown> },
+                });
+              }}
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3.5 text-xs font-semibold text-slate-800 shadow-lg transition hover:-translate-y-0.5 hover:bg-blue-50"
+            >
+              <span>Kartesius</span>
+            </button>
+            <button
+              type="button"
+              data-testid="open-protractor-btn"
+              onClick={() => setShowProtractor((v) => !v)}
+              className={`flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold shadow-lg transition hover:-translate-y-0.5 ${
+                showProtractor
+                  ? "border-blue-500 bg-blue-600 text-white"
+                  : "border-slate-200 bg-white/95 text-slate-800 hover:bg-blue-50"
+              }`}
+            >
+              <span>Busur</span>
+            </button>
+            <button
+              type="button"
               data-testid="open-phet-btn"
               onClick={() => {
                 setPhetInitialSimId(undefined);
@@ -1881,6 +1919,85 @@ export default function PersonalRoomPage() {
               <span>Ringkasan</span>
             </button>
           </div>
+
+          {showProtractor && (
+            <CanvasProtractorOverlay
+              onClose={() => setShowProtractor(false)}
+              onStampAngle={(payload) => {
+                const st = stageRef.current;
+                const sc = st?.scaleX() || 1;
+                const vx = Math.round((payload.screenVertexX - (st?.x() ?? 0)) / sc);
+                const vy = Math.round((payload.screenVertexY - (st?.y() ?? 0)) / sc);
+                const len = Math.round(payload.rayLengthPx / sc);
+
+                const baseRad = (payload.baseRotationDeg * Math.PI) / 180;
+                const armRad = ((payload.baseRotationDeg - payload.measureAngleDeg) * Math.PI) / 180;
+
+                const r1x = Math.round((vx + Math.cos(baseRad) * len) * 10) / 10;
+                const r1y = Math.round((vy + Math.sin(baseRad) * len) * 10) / 10;
+                const r2x = Math.round((vx + Math.cos(armRad) * len) * 10) / 10;
+                const r2y = Math.round((vy + Math.sin(armRad) * len) * 10) / 10;
+
+                const raysId = `angle-rays-${Date.now()}`;
+                handleEvent({
+                  event_type: "object.created",
+                  payload: {
+                    id: raysId,
+                    object_type: "polygon",
+                    props: {
+                      multiSegments: [
+                        [vx, vy, r1x, r1y],
+                        [vx, vy, r2x, r2y],
+                      ],
+                      multiSegmentStyles: [
+                        { stroke: "#0f172a", strokeWidth: 2.5, strokeStyle: "solid" },
+                        { stroke: "#0f172a", strokeWidth: 2.5, strokeStyle: "solid" },
+                      ],
+                      stroke: "#0f172a",
+                      strokeWidth: 2.5,
+                    },
+                  },
+                });
+
+                const isRight = Math.abs(payload.measureAngleDeg - 90) < 0.5;
+                const markerId = `angle-mark-${Date.now() + 1}`;
+                const sweep = payload.measureAngleDeg;
+                const startAngle = payload.baseRotationDeg - sweep;
+                handleEvent({
+                  event_type: "object.created",
+                  payload: {
+                    id: markerId,
+                    object_type: isRight ? "right_angle_marker" : "angle_arc",
+                    props: isRight
+                      ? {
+                          vx,
+                          vy,
+                          u1x: Math.cos(baseRad),
+                          u1y: Math.sin(baseRad),
+                          u2x: Math.cos(armRad),
+                          u2y: Math.sin(armRad),
+                          size: Math.round(24 / Math.max(0.5, sc)),
+                          label: "90°",
+                          stroke: "#2563eb",
+                          strokeWidth: 2.2,
+                        }
+                      : {
+                          vx,
+                          vy,
+                          radius: Math.round(34 / Math.max(0.5, sc)),
+                          startAngle,
+                          sweepAngle: sweep,
+                          label: `${payload.measureAngleDeg}°`,
+                          stroke: "#2563eb",
+                          strokeWidth: 2.2,
+                        },
+                  },
+                });
+                // Auto-hide protractor right after stamping so user immediately sees the clean angle!
+                setShowProtractor(false);
+              }}
+            />
+          )}
         </main>
       </div>
 
@@ -2067,6 +2184,28 @@ export default function PersonalRoomPage() {
           handleEvent({
             event_type: "object.created",
             payload: { id, object_type: "viz_distance_card", props: props as unknown as Record<string, unknown> },
+          });
+        }}
+        onInsertCartesian={() => {
+          const id = `cartesian-${Date.now()}`;
+          const props = createDefaultCartesianPlaneProps({
+            x: 150 + Math.round(Math.random() * 40),
+            y: 80 + Math.round(Math.random() * 30),
+          });
+          handleEvent({
+            event_type: "object.created",
+            payload: { id, object_type: "viz_cartesian", props: props as unknown as Record<string, unknown> },
+          });
+        }}
+        onInsertV13Widget={(kind) => {
+          const id = `${kind}-${Date.now()}`;
+          const props = createDefaultV13WidgetProps(kind, {
+            x: 170 + Math.round(Math.random() * 50),
+            y: 85 + Math.round(Math.random() * 35),
+          });
+          handleEvent({
+            event_type: "object.created",
+            payload: { id, object_type: kind, props: props as unknown as Record<string, unknown> },
           });
         }}
       />

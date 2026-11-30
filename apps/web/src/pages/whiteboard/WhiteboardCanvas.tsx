@@ -1648,32 +1648,69 @@ export function WhiteboardCanvas({
       const y2 = end[1];
       const dashed = [6, 4] as number[];
 
-      if (tool === "line") {
-        layer.add(
-          new Konva.Line({
-            points: [start.x, start.y, x2, y2],
-            stroke: col,
-            strokeWidth: sw,
-            dash: dashed,
-            lineCap: "round",
-            opacity: 0.8,
-            listening: false,
-          }),
-        );
-      } else if (tool === "arrow") {
-        layer.add(
-          new Konva.Arrow({
-            points: [start.x, start.y, x2, y2],
-            stroke: col,
-            fill: col,
-            strokeWidth: sw,
-            pointerLength: 10,
-            pointerWidth: 8,
-            dash: dashed,
-            opacity: 0.8,
-            listening: false,
-          }),
-        );
+      if (tool === "line" || tool === "arrow") {
+        if (tool === "line") {
+          layer.add(
+            new Konva.Line({
+              points: [start.x, start.y, x2, y2],
+              stroke: col,
+              strokeWidth: sw,
+              dash: dashed,
+              lineCap: "round",
+              opacity: 0.8,
+              listening: false,
+            }),
+          );
+        } else {
+          layer.add(
+            new Konva.Arrow({
+              points: [start.x, start.y, x2, y2],
+              stroke: col,
+              fill: col,
+              strokeWidth: sw,
+              pointerLength: 10,
+              pointerWidth: 8,
+              dash: dashed,
+              opacity: 0.8,
+              listening: false,
+            }),
+          );
+        }
+        // Live angle badge (0°..180° relative to horizontal) so user can draw exact 0°/45°/90° lines effortlessly!
+        const dx = x2 - start.x;
+        const dy = y2 - start.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 14) {
+          let deg = Math.round(((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360);
+          if (deg > 180) deg = 360 - deg;
+          const isCardinal = deg === 0 || deg === 90 || deg === 180 || deg === 45 || deg === 30 || deg === 60 || deg === 120 || deg === 135;
+          layer.add(
+            new Konva.Rect({
+              x: x2 + 10,
+              y: y2 - 24,
+              width: 44,
+              height: 20,
+              cornerRadius: 6,
+              fill: isCardinal ? "#1d4ed8" : "#0f172a",
+              opacity: 0.9,
+              listening: false,
+            }),
+          );
+          layer.add(
+            new Konva.Text({
+              x: x2 + 10,
+              y: y2 - 20,
+              width: 44,
+              align: "center",
+              text: `${deg}°`,
+              fontSize: 11,
+              fontStyle: "bold",
+              fontFamily: "Inter, system-ui, sans-serif",
+              fill: "#ffffff",
+              listening: false,
+            }),
+          );
+        }
       } else if (tool === "rect") {
         layer.add(
           new Konva.Rect({
@@ -2229,7 +2266,20 @@ export function WhiteboardCanvas({
         pointerHoldRef.current = { startPos: { x: pos.x, y: pos.y }, startTime: Date.now() };
       }
       const pressure = e.evt.pressure || 0.5;
-      livePointsRef.current.push([pos.x, pos.y, pressure]);
+      let px = pos.x;
+      let py = pos.y;
+      if ((tool === "line" || tool === "arrow") && e.evt.shiftKey && shapeStartRef.current) {
+        const s = shapeStartRef.current;
+        const dx = px - s.x;
+        const dy = py - s.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 4) {
+          const snappedRad = (Math.round(((Math.atan2(dy, dx) * 180) / Math.PI) / 15) * 15 * Math.PI) / 180;
+          px = s.x + Math.cos(snappedRad) * len;
+          py = s.y + Math.sin(snappedRad) * len;
+        }
+      }
+      livePointsRef.current.push([px, py, pressure]);
       drawLivePreview();
     },
     [readOnly, getWorldPos, drawLivePreview],
@@ -2586,6 +2636,16 @@ export function WhiteboardCanvas({
 
       if (tool === "line" || tool === "arrow") {
         let ax1 = sx0, ay1 = sy0, ax2 = sx1, ay2 = sy1;
+        if (e?.evt?.shiftKey) {
+          const dx = ax2 - ax1;
+          const dy = ay2 - ay1;
+          const len = Math.hypot(dx, dy);
+          if (len > 4) {
+            const snappedRad = (Math.round(((Math.atan2(dy, dx) * 180) / Math.PI) / 15) * 15 * Math.PI) / 180;
+            ax2 = ax1 + Math.cos(snappedRad) * len;
+            ay2 = ay1 + Math.sin(snappedRad) * len;
+          }
+        }
         if (tool === "arrow") {
           const candidates = Object.values(sceneRef.current.objects)
             .filter((o) => o.object_type === "rect" || o.object_type === "rhombus" || o.object_type === "ellipse" || o.object_type === "circle")
